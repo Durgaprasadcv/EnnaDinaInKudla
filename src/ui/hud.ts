@@ -73,7 +73,7 @@ export class Hud {
 
       <div class="hud-top-right">
         <div class="minimap-wrap">
-          <canvas id="minimap-canvas" width="140" height="140"></canvas>
+          <canvas id="minimap-canvas" width="140" height="140" aria-label="Minimap with Home and Friend landmarks"></canvas>
         </div>
       </div>
 
@@ -103,22 +103,24 @@ export class Hud {
         <div class="pause-card">
           <div class="pause-title">Enna Dina In Kudla</div>
           <div class="pause-subtitle" id="hud-pause-subtitle">Click to start at your computer desk</div>
-          <div class="pause-cta" id="hud-pause-cta">Click to Play</div>
+          <button type="button" class="pause-cta" id="hud-pause-cta">Click to Play</button>
           <div class="how-to">
             <div class="how-to-title">How to play</div>
             <ol class="how-to-steps">
-              <li>Stand up from your computer</li>
-              <li>Take the <b class="car">Jimny</b> key, the <b class="bike">scooter</b> key, or both from your desk</li>
-              <li>Head down the terrace stairs to the courtyard. Carry both keys to switch vehicles there.</li>
+              <li>Press <b>E</b> to stand. Aim at the <b class="car">Jimny</b> or <b class="bike">scooter</b> key on your desk and press <b>E</b> to pick it up. You can take both.</li>
+              <li>Follow the guide marker down the terrace stairs to the courtyard. Press <b>E</b> by a vehicle you have keys for.</li>
+              <li>Drive to the green <b class="friend">Friend</b> marker. Stop, get out, then walk up to your friend and press <b>E</b> to borrow the XEV 9S.</li>
+              <li>To return the keys, park the XEV 9S and talk to your friend again.</li>
             </ol>
             <div class="key-grid">
               <kbd>W A S D</kbd><span>Walk / drive</span>
               <kbd>Mouse</kbd><span>Look around</span>
-              <kbd>E</kbd><span>Stand, keys, enter, exit</span>
+              <kbd>E</kbd><span>Interact / enter / exit</span>
               <kbd>Shift</kbd><span>Sprint</span>
               <kbd>Space</kbd><span>Handbrake</span>
               <kbd>C</kbd><span>Camera view</span>
               <kbd>H</kbd><span>Horn</span>
+              <kbd>G</kbd><span>Friend in / out when stopped</span>
               <kbd>T</kbd><span>Time of day</span>
               <kbd>M</kbd><span>Sound on / off</span>
               <kbd>Esc</kbd><span>Pause</span>
@@ -148,6 +150,10 @@ export class Hud {
     const mini = root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = mini.getContext('2d')!;
 
+    // Let Space activate the button instead of reaching the gameplay keyboard handler.
+    this.pauseCtaEl.addEventListener('keydown', (event) => {
+      if (event.code === 'Space') event.stopPropagation();
+    });
     this.pauseOverlayEl.addEventListener('click', (event) => {
       event.stopPropagation();
       onResumeClick();
@@ -317,15 +323,17 @@ export class Hud {
 
     // Landmark labels (outdoors only; indoors the map zooms to the house)
     if (!indoors) {
-      ctx.font = '600 8px system-ui';
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = 'rgba(20, 30, 28, 0.85)';
-      ctx.fillStyle = '#f7f1df';
       for (const l of LANDMARKS) {
+        const isFriend = l.label === 'Friend';
+        ctx.font = isFriend ? 'bold 9px system-ui' : '600 8px system-ui';
+        ctx.fillStyle = isFriend ? '#9af3a0' : '#f7f1df';
         const lx = Math.min(w - 4, Math.max(4, toX(l.x)));
         const ly = toY(l.z);
         ctx.beginPath();
-        ctx.arc(lx, ly, 2, 0, Math.PI * 2);
+        ctx.arc(lx, ly, isFriend ? 4 : 2, 0, Math.PI * 2);
+        if (isFriend) ctx.stroke();
         ctx.fill();
         const tw = ctx.measureText(l.label).width;
         const tx = Math.min(w - tw - 2, Math.max(2, lx - tw / 2));
