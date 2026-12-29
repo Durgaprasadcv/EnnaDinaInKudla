@@ -11,6 +11,7 @@ import { CONFIG } from '../core/config';
 import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
 import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig } from '../core/avatar';
 
+type LampKind = 'head' | 'tail' | 'reverse';
 type GroundAt = (x: number, z: number, fromY?: number) => number | null;
 
 export interface VehicleParams {
@@ -35,6 +36,11 @@ export abstract class VehicleBase {
   abstract readonly displayName: string;
   readonly group = new THREE.Group();
   readonly bodyTilt = new THREE.Group();
+  /** Set by the game each frame: headlights and tail lights glow after dusk. */
+  night = false;
+  private lamps: Array<{ mat: THREE.MeshStandardMaterial; kind: LampKind }> = [];
+  private doors: Array<{ pivot: THREE.Group; side: 1 | -1; open: number; hold: number }> = [];
+  private braking = false;
 
   readonly position = new THREE.Vector3();
   yaw = 0;
@@ -174,6 +180,41 @@ export abstract class VehicleBase {
     return null;
   }
 
+  /** A lamp lens that lights itself (emissive) as the game state changes: on at night, brighter when braking. */
+  protected lamp(kind: LampKind, color: string): THREE.MeshStandardMaterial {
+    const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0, roughness: 0.3 });
+    this.lamps.push({ mat, kind });
+    return mat;
+  }
+
+  /** A door hinged at its front edge on the given side (+1 right, -1 left); swingDoor opens it. */
+  protected addDoor(pivot: THREE.Group, side: 1 | -1): void {
+    this.doors.push({ pivot, side, open: 0, hold: 0 });
+  }
+
+  /** Swing open the door on the side facing (x, z), as someone gets in or out; it shuts again by itself. */
+  swingDoor(x: number, z: number): void {
+    const right = (x - this.position.x) * Math.cos(this.yaw) - (z - this.position.z) * Math.sin(this.yaw);
+    const door = this.doors.find((d) => d.side === (right >= 0 ? 1 : -1));
+    if (door) door.hold = 0.9;
+  }
+
+  private updateLampsAndDoors(dt: number, input: InputState | null): void {
+    const on = this.isOccupied;
+    this.braking = on && !!input && (input.handbrake || (input.forward < -0.1 && this.speed > 0.3) || (input.forward > 0.1 && this.speed < -0.3));
+    for (const { mat, kind } of this.lamps) {
+      mat.emissiveIntensity =
+        kind === 'head' ? (on ? (this.night ? 3 : 0.6) : 0.05)
+        : kind === 'tail' ? (this.braking ? 3 : on ? (this.night ? 1.4 : 0.4) : 0.05)
+        : on && this.speed < -0.2 ? 2.5 : 0; // reverse
+    }
+    for (const d of this.doors) {
+      d.hold -= dt;
+      d.open += ((d.hold > 0 ? 1 : 0) - d.open) * Math.min(1, dt * 7);
+      d.pivot.rotation.y = d.side * d.open * 1.15;
+    }
+  }
+
   enter(): void {
     this.isOccupied = true;
     this.initializedCam = false;
@@ -205,11 +246,12 @@ export abstract class VehicleBase {
 
     this.syncTransform();
     this.updateVisuals(dt, input);
+    this.updateLampsAndDoors(dt, input);
 
     if (this.rider) {
       this.rider.root.visible = this.isOccupied && cameraView !== 'first_person';
       this.riderClock += dt;
-      if (this.rider.root.visible) poseAvatar(this.rider, this.riderPose, 0, this.riderClock, dt);
+      if (this.rider.root.visible) poseAvatar(this.rider, this.riderPoseNow(this.riderPose), 0, this.riderClock, dt);
     }
 
     if (this.isOccupied && camera) {
@@ -393,6 +435,11 @@ export abstract class VehicleBase {
       camera.position.copy(this.camPos);
     }
     camera.lookAt(this.camLook);
+  }
+
+  /** The rider's pose this frame; the scooter puts a foot down when stopped. */
+  protected riderPoseNow(pose: AvatarPose): AvatarPose {
+    return pose;
   }
 
   protected onEnter(): void {}

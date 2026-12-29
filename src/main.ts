@@ -195,6 +195,7 @@ function bootstrap(map: MapWorld | null): void {
   const setHeadlights = (): void => {
     if (driving) vehicles[driving].group.add(beam, beam.target);
     beam.intensity = driving ? glow * 60 : 0;
+    for (const v of allVehicles) v.night = glow > 0.5;
   };
   setHeadlights();
 
@@ -383,6 +384,7 @@ function bootstrap(map: MapWorld | null): void {
         }
         // Keep pointer lock active when mounting so driving never triggers a pause.
         player.setAvatarVisible(false);
+        vehicle.swingDoor(player.position.x, player.position.z);
         vehicle.enter();
         driving = id;
         store.setMode(id === 'bike' ? 'RIDING_BIKE' : 'DRIVING_CAR');
@@ -708,6 +710,7 @@ function bootstrap(map: MapWorld | null): void {
             if (!exitSpot) {
               store.showNotice('No room to get out here. Move away from walls and try again.');
             } else {
+              activeVehicle.swingDoor(exitSpot.x, exitSpot.z);
               activeVehicle.exit();
               driving = null;
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);

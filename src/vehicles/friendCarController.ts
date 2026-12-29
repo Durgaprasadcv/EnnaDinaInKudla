@@ -18,8 +18,8 @@ export class FriendCarController extends CarController {
     const glass = new THREE.MeshStandardMaterial({
       color: '#1a2630', roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.5, depthWrite: false,
     });
-    const led = new THREE.MeshBasicMaterial({ color: '#f4fbff' });
-    const smoked = new THREE.MeshBasicMaterial({ color: '#8e1420' });
+    const led = this.lamp('head', '#f4fbff');
+    const smoked = this.lamp('tail', '#c0182a');
     const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, rx = 0): void => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
       mesh.position.set(x, y, z);

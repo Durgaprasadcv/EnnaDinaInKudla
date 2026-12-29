@@ -15,14 +15,14 @@ export const MY_LOOK = {
   mustache: true,
   glasses: false,
   shirt: '#3d6db3',
-  pants: '#2b3440',
+  pants: '#34496b', // jeans
   shoes: '#e6e8eb',
   heightM: 1.75, // whole figure scales to this
   build: 1.18, // 1 = slim; widens torso, waist and shoulders
 };
 export type Look = typeof MY_LOOK;
 
-export type AvatarPose = 'stand' | 'walk' | 'run' | 'sit' | 'ride' | 'scooter' | 'drive' | 'jump';
+export type AvatarPose = 'stand' | 'walk' | 'run' | 'sit' | 'ride' | 'scooter' | 'scooterStop' | 'drive' | 'jump';
 
 export interface AvatarRig {
   root: THREE.Group;      // feet at y = 0, front faces -Z (yaw = 0 convention)
@@ -32,6 +32,7 @@ export interface AvatarRig {
   shoulderL: THREE.Group; elbowL: THREE.Group;
   shoulderR: THREE.Group; elbowR: THREE.Group;
   hand: THREE.Group;      // right hand; attach held items here
+  head: THREE.Group;      // turns to glance around while standing
   /** Height of the hip joint above the feet, in metres, after scaling. */
   hipHeight: number;
 }
@@ -82,7 +83,8 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
     knee.position.y = -0.45;
     hip.add(knee);
     limb(0.068, 0.055, 0.42, pants, knee);
-    part(new THREE.BoxGeometry(0.11, 0.07, 0.25), shoe, 0, -0.44, -0.05, knee);
+    part(new THREE.BoxGeometry(0.115, 0.035, 0.27), shoe, 0, -0.465, -0.055, knee); // white sole
+    part(new THREE.BoxGeometry(0.105, 0.06, 0.22), mat('#2b2f36', 0.7), 0, -0.42, -0.04, knee); // sneaker upper
     return { hip, knee };
   };
   const L = leg(-0.095);
@@ -96,16 +98,22 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
   waist.scale.set(look.build, 1, look.build);
   const torso = part(new THREE.CapsuleGeometry(0.15, 0.26, 4, 10), shirt, 0, 0.3, 0, body);
   torso.scale.set(1.25 * look.build, 1, 0.78 * look.build * look.build); // broad builds carry it in front too
-  part(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8), skin, 0, 0.56, 0, body); // neck
+  part(new THREE.CylinderGeometry(0.055 * look.build, 0.065 * look.build, 0.1, 10), skin, 0, 0.56, 0, body); // neck
 
   const head = new THREE.Group();
   head.position.y = 0.72;
   body.add(head);
-  const skull = part(new THREE.SphereGeometry(0.115, 14, 12), skin, 0, 0, 0, head);
-  skull.scale.set(1, 1.15, 1.05);
-  const dark = mat('#111111', 0.4);
-  for (const ex of [-0.04, 0.04]) part(new THREE.BoxGeometry(0.025, 0.02, 0.01), dark, ex, 0.02, -0.118, head); // eyes
-  part(new THREE.BoxGeometry(0.022, 0.035, 0.03), skin, 0, -0.015, -0.12, head); // nose
+  const skull = part(new THREE.SphereGeometry(0.12, 18, 14), skin, 0, 0, 0, head);
+  skull.scale.set(1, 1.12, 1.06);
+  const dark = mat('#141110', 0.4);
+  const white = mat('#f4f1ea', 0.5);
+  for (const ex of [-0.042, 0.042]) {
+    part(new THREE.SphereGeometry(0.018, 10, 8), white, ex, 0.02, -0.11, head).scale.set(1.25, 0.8, 0.5); // eye white
+    part(new THREE.SphereGeometry(0.0095, 8, 6), dark, ex, 0.02, -0.119, head); // iris
+    part(new THREE.BoxGeometry(0.042, 0.011, 0.014), mat(look.hair, 0.9), ex, 0.05, -0.115, head).rotation.z = ex > 0 ? -0.12 : 0.12; // eyebrow
+    part(new THREE.SphereGeometry(0.026, 8, 6), skin, ex > 0 ? 0.12 : -0.12, 0.0, 0.005, head).scale.set(0.45, 1, 0.8); // ear
+  }
+  part(new THREE.BoxGeometry(0.026, 0.045, 0.036), skin, 0, -0.012, -0.125, head).rotation.x = -0.15; // nose
 
   if (look.hairStyle !== 'bald') {
     const cap = part(new THREE.SphereGeometry(0.122, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), hairM, 0, 0.03, 0.012, head);
@@ -135,8 +143,9 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
     const shoulder = new THREE.Group();
     shoulder.position.set(x, 0.48, 0);
     body.add(shoulder);
-    part(new THREE.SphereGeometry(0.065, 10, 8), shirt, 0, 0, 0, shoulder);
-    limb(0.055, 0.048, 0.28, shirt, shoulder);
+    part(new THREE.SphereGeometry(0.07, 16, 12), shirt, 0, 0, 0, shoulder);
+    limb(0.05, 0.046, 0.28, skin, shoulder); // upper arm
+    part(new THREE.CylinderGeometry(0.07, 0.068, 0.15, 16), shirt, 0, -0.07, 0, shoulder); // tee sleeve
     const elbow = new THREE.Group();
     elbow.position.y = -0.28;
     shoulder.add(elbow);
@@ -144,7 +153,8 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
     const hand = new THREE.Group();
     hand.position.y = -0.27;
     elbow.add(hand);
-    part(new THREE.SphereGeometry(0.045, 8, 6), skin, 0, 0, 0, hand);
+    part(new THREE.BoxGeometry(0.07, 0.09, 0.04), skin, 0, -0.03, 0, hand); // palm and fingers
+    part(new THREE.CapsuleGeometry(0.013, 0.03, 3, 6), skin, x > 0 ? -0.035 : 0.035, -0.015, -0.02, hand).rotation.z = x > 0 ? 0.5 : -0.5; // thumb
     return { shoulder, elbow, hand };
   };
   const AL = arm(-0.215 * look.build);
@@ -155,6 +165,7 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
     hipL: L.hip, kneeL: L.knee, hipR: R.hip, kneeR: R.knee,
     shoulderL: AL.shoulder, elbowL: AL.elbow, shoulderR: AR.shoulder, elbowR: AR.elbow,
     hand: AR.hand,
+    head,
     hipHeight: HIP_Y * s,
   };
 }
@@ -169,7 +180,7 @@ export function poseAvatar(rig: AvatarRig, pose: AvatarPose, phase: number, t: n
   const k = Math.min(1, dt * 12);
   const sw = Math.sin(phase);
   let hipL = 0, hipR = 0, kneeL = -0.04, kneeR = -0.04;
-  let shL = 0.04, shR = 0.04, elL = 0.12, elR = 0.12, lean = 0, armOut = 0.08;
+  let shL = 0.04, shR = 0.04, elL = 0.12, elR = 0.12, lean = 0, armOut = 0.08, twist = 0, bob = 0, look = 0;
 
   switch (pose) {
     case 'walk':
@@ -183,6 +194,8 @@ export function poseAvatar(rig: AvatarRig, pose: AvatarPose, phase: number, t: n
       shL = -sw * amt * 0.9; shR = sw * amt * 0.9;
       elL = elR = run ? 1.2 : 0.3;
       lean = run ? 0.18 : 0.04;
+      twist = sw * (run ? 0.12 : 0.07); // shoulders turn against the hips
+      bob = Math.abs(Math.cos(phase)) * (run ? 0.045 : 0.025); // up as each leg passes under the body
       break;
     }
     case 'sit':
@@ -195,6 +208,10 @@ export function poseAvatar(rig: AvatarRig, pose: AvatarPose, phase: number, t: n
       hipL = hipR = 1.35; kneeL = kneeR = -1.25;
       shL = shR = 0.85; elL = elR = 0.5; lean = 0.04; armOut = 0.14;
       break;
+    case 'scooterStop': // stopped: left foot down on the road, right foot on the floorboard
+      hipL = 0.55; kneeL = -0.35; hipR = 1.35; kneeR = -1.25;
+      shL = shR = 0.85; elL = elR = 0.5; lean = 0.02; armOut = 0.14;
+      break;
     case 'ride':
       hipL = hipR = 1.25; kneeL = kneeR = -1.75;
       shL = shR = 1.05; elL = elR = 0.35; lean = 0.35; armOut = 0.12;
@@ -203,9 +220,10 @@ export function poseAvatar(rig: AvatarRig, pose: AvatarPose, phase: number, t: n
       hipL = 1.0; hipR = 0.6; kneeL = -1.3; kneeR = -1.0;
       shL = shR = 0.5; elL = elR = 0.6; lean = 0.15; armOut = 0.7;
       break;
-    default: // stand: gentle breathing sway
+    default: // stand: gentle breathing sway and an occasional look around
       shL = 0.04 + Math.sin(t * 1.6) * 0.03;
       shR = 0.04 - Math.sin(t * 1.6) * 0.03;
+      look = Math.sin(t * 0.37) * Math.sin(t * 0.23) * 0.6;
   }
   if (holdingKey && (pose === 'stand' || pose === 'walk' || pose === 'run')) { shR = 0.45; elR = 0.7; }
 
@@ -220,5 +238,8 @@ export function poseAvatar(rig: AvatarRig, pose: AvatarPose, phase: number, t: n
   rig.elbowL.rotation.x = ease(rig.elbowL.rotation.x, elL, k);
   rig.elbowR.rotation.x = ease(rig.elbowR.rotation.x, elR, k);
   rig.body.rotation.x = ease(rig.body.rotation.x, -lean, k);
+  rig.body.rotation.y = ease(rig.body.rotation.y, twist, k);
+  rig.body.position.y = HIP_Y + bob;
+  rig.head.rotation.y = ease(rig.head.rotation.y, look - twist, Math.min(1, dt * 3)); // the head stays facing ahead
   rig.body.scale.y = 1 + Math.sin(t * 1.6) * 0.008; // breathing
 }
