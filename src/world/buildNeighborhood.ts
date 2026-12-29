@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../core/types';
 import { CONFIG } from '../core/config';
-import { buildStreetLife } from './streetLife';
+import { buildStreetLife, type Obstacle } from './streetLife';
 import { buildAvatar, poseAvatar, MY_LOOK, type AvatarRig } from '../core/avatar';
 
 export interface NeighborhoodBuildResult {
   group: THREE.Group;
   colliders: AABBCollider[];
   cameraBlockers: AABBCollider[];
-  update: (time: number) => void;
+  update: (time: number, obstacles?: readonly Obstacle[]) => void;
 }
 
 function addSimpleBox(
@@ -363,8 +363,8 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     group,
     colliders,
     cameraBlockers,
-    update: (time: number) => {
-      updateStreetLife(Math.min(0.05, Math.max(0, time - lastTime)));
+    update: (time: number, obstacles?: readonly Obstacle[]) => {
+      updateStreetLife(Math.min(0.05, Math.max(0, time - lastTime)), obstacles);
       lastTime = time;
       for (const w of walkers) {
         const [x, z, yaw] = pointOnLoop(w.offset + w.speed * time);

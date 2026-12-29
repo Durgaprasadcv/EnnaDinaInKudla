@@ -110,7 +110,15 @@ function autoRickshaw(): THREE.Group {
   return a;
 }
 
-export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): (dt: number) => void {
+/** Ground position of something autos must not drive into (car, scooter, player on foot). */
+export interface Obstacle { x: number; z: number }
+
+const CLEARANCE = 1.9; // m from an auto's path that counts as "in the way"
+const LOOK_AHEAD = 9; // m of path ahead each auto checks
+const ACCEL = 3; // m/s²
+const BRAKE = 12; // m/s²
+
+export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): (dt: number, obstacles?: readonly Obstacle[]) => void {
   shop(group, -12, 28, 7, 4, '#f0d9a8', '#d6452f', 'KUDLA STORES', '#b8322a');
   shop(group, 12, 28, 6, 4, '#cfe3d4', '#2f7d4f', 'CHAA • BUNS', '#1f5f3a');
   temple(group, -24, -56);
@@ -148,16 +156,32 @@ export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): 
   const autos = [0, perimeter / 3, (2 * perimeter) / 3].map((start, i) => {
     const mesh = autoRickshaw();
     group.add(mesh);
-    // ponytail: moving AABB the player/car get pushed out of; autos don't brake for you. Add a look-ahead stop if it feels unfair.
     const col: AABBCollider = { id: `auto_${i}`, minX: 0, maxX: 0, minZ: 0, maxZ: 0, maxY: 2 };
     colliders.push(col);
-    return { mesh, col, dist: start, speed: 6 + i * 1.2 };
+    const cruise = 6 + i * 1.2;
+    return { mesh, col, dist: start, cruise, speed: cruise, x: 0, z: 0 };
   });
 
-  const update = (dt: number): void => {
+  /** Metres along the path to the first obstacle within CLEARANCE, or Infinity. */
+  const gapAhead = (self: (typeof autos)[number], obstacles: readonly Obstacle[]): number => {
+    for (let s = 1.5; s <= LOOK_AHEAD; s += 0.75) {
+      const q = pointAt(self.dist + s);
+      for (const o of obstacles) if (Math.hypot(o.x - q.x, o.z - q.z) < CLEARANCE) return s;
+      for (const b of autos) if (b !== self && Math.hypot(b.x - q.x, b.z - q.z) < CLEARANCE) return s;
+    }
+    return Infinity;
+  };
+
+  const update = (dt: number, obstacles: readonly Obstacle[] = []): void => {
     for (const a of autos) {
+      // Ease off as the gap closes; stop about 3 m short of whatever is in the way.
+      const gap = gapAhead(a, obstacles);
+      const target = a.cruise * Math.min(1, Math.max(0, (gap - 3) / 5));
+      a.speed = target < a.speed ? Math.max(target, a.speed - BRAKE * dt) : Math.min(target, a.speed + ACCEL * dt);
       a.dist += a.speed * dt;
       const p = pointAt(a.dist);
+      a.x = p.x;
+      a.z = p.z;
       a.mesh.position.set(p.x, 0, p.z);
       a.mesh.rotation.y = p.yaw;
       const alongX = Math.abs(Math.sin(p.yaw)) > 0.7;

@@ -310,7 +310,11 @@ function bootstrap(): void {
         glow > 0.5
       );
       house.update(elapsed);
-      neighborhood.update(elapsed);
+      // Autos brake for both vehicles, and for you only while you're on foot (your position is stale while mounted).
+      neighborhood.update(
+        elapsed,
+        modeSnapshot === 'WALKING' ? [car.position, bike.position, player.position] : [car.position, bike.position]
+      );
       keysManager.update(elapsed);
       player.setHeldKey(store.heldKey);
 
