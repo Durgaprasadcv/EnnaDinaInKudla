@@ -19,6 +19,7 @@ export interface VehicleParams {
   coastDecel: number;
   handbrakeDecel: number;
   turnRate: number;
+  steerResponse: number;
   wheelBaseRadius: number;
   chaseDistance: number;
   chaseHeight: number;
@@ -44,6 +45,7 @@ export abstract class VehicleBase {
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private initializedCam = false;
+  private camYaw = 0;
   private rider: AvatarRig | null = null;
   private riderPose: AvatarPose = 'drive';
   private riderClock = 0;
@@ -239,12 +241,14 @@ export abstract class VehicleBase {
 
     // Smooth steering angle
     const targetSteer = input.turn;
-    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8.5);
+    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * p.steerResponse);
 
     // Steering effectiveness scales naturally with speed (no spinning in place)
     const speedNorm = Math.min(1, Math.abs(this.speed) / 4.5);
     const reverseSign = this.speed >= -0.05 ? 1 : -1;
-    this.yaw += this.steerAngle * p.turnRate * speedNorm * reverseSign * dt;
+    // Turn less sharply as speed builds, so fast driving stays steady
+    const highSpeedDamp = 1 / (1 + Math.abs(this.speed) / 10);
+    this.yaw += this.steerAngle * p.turnRate * speedNorm * highSpeedDamp * reverseSign * dt;
 
     // Advance along unified forward vector (-Z when yaw = 0)
     const forwardX = -Math.sin(this.yaw);
@@ -309,17 +313,23 @@ export abstract class VehicleBase {
       return;
     }
 
-    // Third-person chase camera with smooth lag
-    const speedExtra = Math.min(1.3, Math.abs(this.speed) * 0.045);
+    // Third-person chase camera. It trails a smoothed heading rather than the
+    // vehicle's exact yaw, so steering corrections don't swing the view.
+    if (!this.initializedCam) this.camYaw = this.yaw;
+    const yawDiff = Math.atan2(Math.sin(this.yaw - this.camYaw), Math.cos(this.yaw - this.camYaw));
+    this.camYaw += yawDiff * (1 - Math.exp(-dt * 3.2));
+    const camFX = -Math.sin(this.camYaw);
+    const camFZ = -Math.cos(this.camYaw);
+    const speedExtra = Math.min(0.8, Math.abs(this.speed) * 0.04);
     const targetPos = new THREE.Vector3(
-      this.position.x - forwardX * (p.chaseDistance + speedExtra),
+      this.position.x - camFX * (p.chaseDistance + speedExtra),
       this.position.y + p.chaseHeight,
-      this.position.z - forwardZ * (p.chaseDistance + speedExtra)
+      this.position.z - camFZ * (p.chaseDistance + speedExtra)
     );
     const targetLook = new THREE.Vector3(
-      this.position.x + forwardX * p.chaseLookAhead,
+      this.position.x + camFX * p.chaseLookAhead,
       this.position.y + p.chaseLookHeight,
-      this.position.z + forwardZ * p.chaseLookAhead
+      this.position.z + camFZ * p.chaseLookAhead
     );
 
     if (!this.initializedCam) {
@@ -327,7 +337,8 @@ export abstract class VehicleBase {
       this.camLook.copy(targetLook);
       this.initializedCam = true;
     } else {
-      const lerpFactor = 1 - Math.exp(-dt * 8.5);
+      // Distance follows tightly; only the heading is smoothed above
+      const lerpFactor = 1 - Math.exp(-dt * 12);
       this.camPos.lerp(targetPos, lerpFactor);
       this.camLook.lerp(targetLook, lerpFactor);
     }

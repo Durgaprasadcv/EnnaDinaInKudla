@@ -12,12 +12,12 @@ export const CONFIG = {
     radius: 0.35,
     walkSpeed: 4.3,
     sprintSpeed: 6.8,
-    lookSensitivity: 0.0024,
+    lookSensitivity: 0.0015, // owner: mouse felt too fast
     seatedMaxYawOffset: Math.PI * 0.42,
     seatedMaxPitch: Math.PI * 0.25,
     transitionDuration: 0.65,
     interactDistance: 2.8,
-    followDistance: 3.4,
+    followDistance: 4.4, // owner: camera felt too close
     cameraRadius: 0.24,
     followPivotHeight: 1.42,
     followDefaultPitch: 0.28,
@@ -31,13 +31,14 @@ export const CONFIG = {
     rearOffset: 2.8,
   },
   car: {
-    maxSpeed: 22,       // ~79 km/h
-    maxReverseSpeed: 8,
-    accel: 8.0,
+    maxSpeed: 16,       // ~58 km/h; owner: too fast for the loop
+    maxReverseSpeed: 6,
+    accel: 5.5,
     brakeDecel: 16,
     coastDecel: 5.5,
     handbrakeDecel: 22,
-    turnRate: 1.65,
+    turnRate: 1.4,
+    steerResponse: 4.0, // how quickly the wheel reaches full lock (1/s); owner: too twitchy
     wheelBaseRadius: 1.45,
     chaseDistance: 6.5,
     chaseHeight: 2.6,
@@ -46,14 +47,15 @@ export const CONFIG = {
     fpOffset: { x: 0.38, y: 1.5, z: 0.1 }, // right-hand drive, SUV seat height
   },
   bike: {
-    maxSpeed: 22,       // 80 km/h, electric scooter top speed
-    maxReverseSpeed: 4.5,
-    accel: 14,
+    maxSpeed: 15,       // ~54 km/h; owner: too fast (real top speed is 80)
+    maxReverseSpeed: 3,
+    accel: 8,
     brakeDecel: 18,
     coastDecel: 4.8,
     handbrakeDecel: 24,
-    turnRate: 2.5,
-    maxLeanRad: 0.48,   // ~27.5 deg
+    turnRate: 2.0,
+    steerResponse: 5.0,
+    maxLeanRad: 0.22,   // ~12.5 deg; a family scooter, not a racing bike
     wheelBaseRadius: 0.85,
     chaseDistance: 4.6,
     chaseHeight: 2.0,

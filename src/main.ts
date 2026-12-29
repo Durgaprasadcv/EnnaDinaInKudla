@@ -15,6 +15,7 @@ import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
+import { GuideMarker } from './ui/guideMarker';
 
 declare global {
   interface Window {
@@ -105,6 +106,9 @@ function bootstrap(): void {
   const lights = { scene, sun, hemi, renderer };
   glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
+  const guide = new GuideMarker();
+  scene.add(guide.group);
+  let passedFrontDoor = false; // latched once the player reaches the door with keys in hand
 
   // Player & Interaction
   const player = new PlayerController(
@@ -379,7 +383,7 @@ function bootstrap(): void {
           if (inputState.exitPressed) {
             const exitSpot = activeVehicle.getExitPosition(world, otherCollider);
             if (!exitSpot) {
-              store.showNotice('No room to exit. Move the vehicle.');
+              store.showNotice('No room to get out here. Move away from walls and try again.');
             } else {
               activeVehicle.exit();
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
@@ -388,15 +392,49 @@ function bootstrap(): void {
             }
           }
         } else {
-          prompt = 'Slow down to exit';
+          prompt = 'Slow down to a stop to exit';
           if (inputState.exitPressed) {
-            store.showNotice('Slow down to exit');
+            store.showNotice('Too fast to get off. Brake (S or Space) to a stop, then press E');
           }
         }
       }
 
       store.speedKmh = speedKmh;
       store.prompt = prompt;
+
+      // Guide marker and objective: keys -> front door -> vehicle; home when far away
+      const a = world.anchors;
+      const floor = CONFIG.world.floorY;
+      let goal: { x: number; y: number; z: number; color: string; height?: number } | null = null;
+      let objective: string | null = null;
+      if (modeSnapshot === 'WALKING' && !player.isTransitioning()) {
+        const key = store.heldKey;
+        if (!key) {
+          passedFrontDoor = false;
+          goal = { x: a.keyHook.pos[0], y: floor, z: a.keyHook.pos[2], color: '#ffd166', height: a.keyHook.pos[1] + 0.7 };
+          objective = 'Get the red car keys or blue scooter keys from the hook';
+        } else {
+          const door = a.frontDoorOut.pos;
+          if (Math.hypot(player.position.x - door[0], player.position.z - door[2]) < 1.5) passedFrontDoor = true;
+          const v = key === 'car' ? car : bike;
+          const color = key === 'car' ? '#ef473a' : '#3b9eff';
+          if (!passedFrontDoor) {
+            goal = { x: door[0], y: floor, z: door[2], color };
+            objective = 'Head out of the front door';
+          } else {
+            goal = { x: v.position.x, y: v.position.y, z: v.position.z, color, height: key === 'car' ? 3.0 : 2.4 };
+            objective = key === 'car' ? 'Walk to the car and press E' : 'Walk to the scooter and press E';
+          }
+        }
+      } else if (activeVehicle) {
+        const home = a.carSpawn.pos;
+        if (Math.hypot(activeVehicle.position.x - home[0], activeVehicle.position.z - home[2]) > 25) {
+          goal = { x: home[0], y: floor, z: home[2], color: '#7ee081', height: 3.2 };
+          objective = 'Head home: follow the green marker or the HOME pin on the map';
+        }
+      }
+      guide.update(goal, elapsed);
+      hud.setObjective(objective);
     }
 
     const activeVeh = getActiveVehicle();

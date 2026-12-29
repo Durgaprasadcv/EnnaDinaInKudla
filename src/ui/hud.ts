@@ -148,6 +148,12 @@ export class Hud {
   }
 
   private clockEl?: HTMLElement;
+  private objectiveText: string | null = null;
+  /** Next-step line chosen by the game (it follows the guide marker); null falls back to the default. */
+  setObjective(text: string | null): void {
+    this.objectiveText = text;
+  }
+
   setClock(text: string, night: boolean): void {
     const label = `${night ? '☾' : '☀'} ${text}`;
     const el = (this.clockEl ??= document.getElementById('hud-clock')!);
@@ -191,12 +197,12 @@ export class Hud {
     const [homeX, , homeZ] = this.home.pos;
     const atHome = Math.hypot(snapshot.playerX - homeX, snapshot.playerZ - homeZ) < 10;
     this.reticleEl.classList.toggle('hidden', !walking);
-    this.objectiveEl.classList.toggle('hidden', !mounted && (!walking || Boolean(snapshot.prompt)));
-    this.objectiveEl.textContent = mounted
+    this.objectiveEl.classList.toggle('hidden', !mounted && !walking);
+    this.objectiveEl.textContent = this.objectiveText ?? (mounted
       ? atHome ? 'Home driveway · Park and exit to swap vehicles' : 'Follow the loop · Home is marked on the minimap'
       : snapshot.heldKey
-      ? snapshot.heldKey === 'car' ? 'Head outside to the car' : 'Head outside to the bike'
-      : 'Find the key rack by the front door';
+      ? snapshot.heldKey === 'car' ? 'Head outside to the car' : 'Head outside to the scooter'
+      : 'Find the key rack by the front door');
 
     if (!snapshot.paused && snapshot.prompt) {
       this.promptEl.textContent = snapshot.prompt;
