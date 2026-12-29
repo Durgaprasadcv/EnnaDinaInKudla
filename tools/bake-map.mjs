@@ -85,7 +85,7 @@ const heightAt = (x, z) => {
 const ways = new Map();
 const lakes = new Map();
 for (const f of readdirSync(RAW)) {
-  if (!/^osm_-?\d+_-?\d+\.json$/.test(f)) continue;
+  if (!/^osm_(\d+_)?-?\d+_-?\d+\.json$/.test(f)) continue;
   for (const el of JSON.parse(readFileSync(`${RAW}/${f}`, 'utf8')).elements ?? []) {
     if (el.type === 'way' && el.geometry?.length > 1) ways.set(el.id, el);
     if (el.type === 'relation' && el.tags?.natural === 'water') lakes.set(el.id, el);

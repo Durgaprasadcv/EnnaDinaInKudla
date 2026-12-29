@@ -7,6 +7,7 @@ import { DEM_ZOOM, RAW, lat2tile, lon2tile, projector, readConfig } from './map-
 
 // Shared public servers, tried in turn. Small blocks answer quickly; big ones time out in the city.
 const OVERPASS = [
+  ...(process.env.OVERPASS_URL ? [process.env.OVERPASS_URL] : []), // a mirror of your own choice goes first
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
