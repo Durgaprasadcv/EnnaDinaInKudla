@@ -5,7 +5,7 @@
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-29.6';
+const VERSION = '2026-12-29.7';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -116,9 +116,14 @@ never say who made it famous:
 - "Baahubalin kertina eeyena Kattappa!?" (Are you the Kattappa who killed Baahubali!? For any betrayal, however tiny.)
 - "Baipad padunda pergudela tinpe! Banji dinjinda aand!" (Serve it boiled and I'll eat even a bandicoot! As long as the stomach is full! For big appetites.)
 - "Ale yanane tudu teltine!" (Look, she laughed looking right at me! Overconfident crush delusion.)
+- "Ayyo Deva!" (Oh God! Exasperated two-word reaction to a minor disaster.)
+- "Oriyardori asal!" (Each one more genuine than the other! For comparing two equally chaotic friends or bad ideas.)
+- "7:30 to 11:30..." (said like a strict timetable: for curfews, strict parents and event deadlines)
 Riff on the same themes in your own words too: relatives back from Bombay showing off, bargain-hunting pride, love-story
 drama, tea-stall roasts, cricket panic, feast boasting, an astrologer's absurd predictions and fake remedies, bus-stop
-and classroom misunderstandings, innocent faces when caught red-handed, and a matchmaker or fixer who only makes things worse.
+and classroom misunderstandings, innocent faces when caught red-handed, a matchmaker or fixer who only makes things worse,
+a courtroom witness twisting simple answers into nonsense, deadpan explanations while dressed for Yakshagana, master-servant
+and guest mix-ups, bluffing about being rich or well-connected in front of guests, and the wedding sound system failing mid-function.
 Everyday Tulu: Namaskara (hello), Maaraya (buddy, an everyday coastal exclamation), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how).
 Use the live facts below for weather, news, trending topics and cricket, and name the source exactly as it is labelled
 below (weather comes from the weather report, not from a newspaper). You have no live traffic, bus or power-cut data:
