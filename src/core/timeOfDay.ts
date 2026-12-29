@@ -33,30 +33,59 @@ export interface Lights {
 
 const WINDOW_GLOW = new THREE.Color('#ffcf7a');
 
-/**
- * Applies a preset. Streetlight bulbs are unlit MeshBasicMaterial, so they already glow at night.
- * Building windows are meshes World names "window"; they get a warm emissive glow scaled by `glow`.
- */
-export function applyTimeOfDay(id: TimeOfDayId, l: Lights): void {
-  const p = TIME_OF_DAY[id];
-  if (l.scene.background instanceof THREE.Color) l.scene.background.set(p.sky);
-  else l.scene.background = new THREE.Color(p.sky);
-  if (l.scene.fog instanceof THREE.Fog) l.scene.fog.color.set(p.fog);
-  l.sun.color.set(p.sun);
-  l.sun.intensity = p.sunIntensity;
-  l.sun.position.set(...p.sunPos);
-  l.hemi.color.set(p.hemiSky);
-  l.hemi.groundColor.set(p.hemiGround);
-  l.hemi.intensity = p.hemiIntensity;
-  l.renderer.toneMappingExposure = p.exposure;
+/** Clock hour each preset is reached; the sky blends between them as time passes. */
+export const PRESET_HOUR: Record<TimeOfDayId, number> = { morning: 7, noon: 12, sunset: 18, night: 21 };
+export const MINUTES_PER_DAY = 12; // real minutes for one in-game day
 
-  l.scene.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const m = mesh.material as THREE.MeshStandardMaterial;
-    if (!m || !('emissive' in m)) return;
-    if (mesh.name !== 'window') return;
-    m.emissive.copy(WINDOW_GLOW);
-    m.emissiveIntensity = p.glow * 0.9;
+const ca = new THREE.Color();
+const cb = new THREE.Color();
+let windows: THREE.MeshStandardMaterial[] | null = null;
+
+/** Blend between the two presets around `hours` (0-24) and return the night glow (0..1). */
+export function applyTimeAt(hours: number, l: Lights): number {
+  const stops = TIME_ORDER.map((id) => ({ id, h: PRESET_HOUR[id] }));
+  let i = stops.findIndex((s, k) => {
+    const next = stops[(k + 1) % stops.length].h + (k === stops.length - 1 ? 24 : 0);
+    const h = hours < stops[0].h ? hours + 24 : hours;
+    return h >= s.h && h < next;
   });
+  if (i < 0) i = stops.length - 1;
+  const a = TIME_OF_DAY[stops[i].id];
+  const b = TIME_OF_DAY[stops[(i + 1) % stops.length].id];
+  const h0 = stops[i].h;
+  const h1 = stops[(i + 1) % stops.length].h + (i === stops.length - 1 ? 24 : 0);
+  const h = hours < stops[0].h ? hours + 24 : hours;
+  const t = THREE.MathUtils.smoothstep((h - h0) / (h1 - h0), 0, 1);
+  const lerp = (x: number, y: number) => x + (y - x) * t;
+  const col = (x: string, y: string) => ca.set(x).lerp(cb.set(y), t);
+
+  (l.scene.background as THREE.Color).copy(col(a.sky, b.sky));
+  if (l.scene.fog instanceof THREE.Fog) l.scene.fog.color.copy(col(a.fog, b.fog));
+  l.sun.color.copy(col(a.sun, b.sun));
+  l.sun.intensity = lerp(a.sunIntensity, b.sunIntensity);
+  l.sun.position.set(lerp(a.sunPos[0], b.sunPos[0]), lerp(a.sunPos[1], b.sunPos[1]), lerp(a.sunPos[2], b.sunPos[2]));
+  l.hemi.color.copy(col(a.hemiSky, b.hemiSky));
+  l.hemi.groundColor.copy(col(a.hemiGround, b.hemiGround));
+  l.hemi.intensity = lerp(a.hemiIntensity, b.hemiIntensity);
+  l.renderer.toneMappingExposure = lerp(a.exposure, b.exposure);
+
+  const glow = lerp(a.glow, b.glow);
+  if (!windows) {
+    windows = [];
+    l.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      if ((o as THREE.Mesh).isMesh && o.name === 'window' && m && 'emissive' in m) {
+        m.emissive.copy(WINDOW_GLOW);
+        windows!.push(m);
+      }
+    });
+  }
+  for (const m of windows) m.emissiveIntensity = glow * 0.9;
+  return glow;
+}
+
+export function clockText(hours: number): string {
+  const h = Math.floor(hours);
+  const m = Math.floor((hours - h) * 60);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }

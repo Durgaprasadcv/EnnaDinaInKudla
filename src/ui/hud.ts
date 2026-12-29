@@ -50,6 +50,7 @@ export class Hud {
               <span class="key-dot" id="hud-key-dot"></span>
               <span id="hud-key-text">No Keys</span>
             </span>
+            <span class="badge" id="hud-clock"></span>
           </div>
         </div>
         <div class="look-hint hidden" id="hud-look-hint">Drag to look (mouse unlocked)</div>
@@ -116,6 +117,13 @@ export class Hud {
       event.stopPropagation();
       onResumeClick();
     });
+  }
+
+  private clockEl?: HTMLElement;
+  setClock(text: string, night: boolean): void {
+    const label = `${night ? '☾' : '☀'} ${text}`;
+    const el = (this.clockEl ??= document.getElementById('hud-clock')!);
+    if (el.textContent !== label) el.textContent = label;
   }
 
   update(snapshot: HudSnapshot, hasStarted: boolean): void {

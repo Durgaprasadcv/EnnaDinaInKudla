@@ -3,7 +3,7 @@ import './ui/styles.css';
 import { GameStore } from './core/events';
 import { CONFIG } from './core/config';
 import { GameAudio } from './core/audio';
-import { TIME_OF_DAY, TIME_ORDER, applyTimeOfDay } from './core/timeOfDay';
+import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText } from './core/timeOfDay';
 import { InputManager } from './core/input';
 import type { AABBCollider, InputState, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
@@ -73,7 +73,8 @@ function bootstrap(): void {
   const store = new GameStore();
   let hasStarted = false;
   const audio = new GameAudio();
-  let timeIndex = TIME_ORDER.indexOf('noon');
+  let hours = PRESET_HOUR.morning + 1; // 8 AM start; a full day takes MINUTES_PER_DAY real minutes
+  let glow = 0;
 
   const pauseGame = (): void => {
     store.setPaused(true);
@@ -102,7 +103,7 @@ function bootstrap(): void {
   scene.add(neighborhood.group);
   scene.add(house.group);
   const lights = { scene, sun, hemi, renderer };
-  applyTimeOfDay(TIME_ORDER[timeIndex], lights);
+  glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
 
   // Player & Interaction
@@ -136,7 +137,7 @@ function bootstrap(): void {
     return beam;
   });
   const setHeadlights = (): void => {
-    for (const beam of headlights) beam.intensity = TIME_OF_DAY[TIME_ORDER[timeIndex]].glow * 60;
+    for (const beam of headlights) beam.intensity = glow * 60;
   };
   setHeadlights();
 
@@ -288,11 +289,15 @@ function bootstrap(): void {
       store.tick(dt);
 
       if (inputState.timeCyclePressed) {
-        timeIndex = (timeIndex + 1) % TIME_ORDER.length;
-        applyTimeOfDay(TIME_ORDER[timeIndex], lights);
-        setHeadlights();
-        store.showNotice(`${TIME_OF_DAY[TIME_ORDER[timeIndex]].label} (T for next)`);
+        // Skip ahead to the next preset hour
+        const next = TIME_ORDER.find((id) => PRESET_HOUR[id] > hours + 0.01) ?? TIME_ORDER[0];
+        hours = PRESET_HOUR[next];
+        store.showNotice(`${TIME_OF_DAY[next].label} (T to skip ahead)`);
       }
+      hours = (hours + (dt * 24) / (MINUTES_PER_DAY * 60)) % 24;
+      glow = applyTimeAt(hours, lights);
+      setHeadlights();
+      hud.setClock(clockText(hours), glow > 0.7);
 
       const mounted = modeSnapshot === 'DRIVING_CAR' ? car : modeSnapshot === 'RIDING_BIKE' ? bike : null;
       if (mounted && inputState.hornPressed) audio.horn(mounted.id);
@@ -302,7 +307,7 @@ function bootstrap(): void {
         mounted ? mounted.id : null,
         mounted ? Math.min(1, Math.abs(mounted.speed) / CONFIG[mounted.id].maxSpeed) : 0,
         seaNear,
-        TIME_ORDER[timeIndex] === 'night'
+        glow > 0.5
       );
       house.update(elapsed);
       neighborhood.update(elapsed);
