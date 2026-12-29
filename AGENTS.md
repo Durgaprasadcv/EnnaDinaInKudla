@@ -2,7 +2,7 @@
 
 ## Project and working agreements
 
-EnnaDinaInKudla is a 3D browser game about starting at your computer, choosing a vehicle, and exploring your neighborhood. The current demo uses a placeholder house and a road loop. See [FINAL_PLAN.md](FINAL_PLAN.md) for the agreed gameplay rules, shared TypeScript contracts, and browser acceptance checks.
+Enna Dina In Kudla is a 3D browser game about starting at your computer, choosing a vehicle, and exploring your neighborhood. The current demo uses a placeholder house and a road loop. See [FINAL_PLAN.md](FINAL_PLAN.md) for the agreed gameplay rules, shared TypeScript contracts, and browser acceptance checks.
 
 This backlog is a review draft. Track each item as **verified**, **needs review**, **waiting for assets**, or **later** as evidence and owner decisions come in. The letters are reference IDs. Work in milestone order and use the owner’s feedback to prioritize within a milestone. Work already present in the tree stays in place while it is reviewed.
 

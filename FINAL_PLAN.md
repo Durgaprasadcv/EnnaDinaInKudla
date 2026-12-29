@@ -149,6 +149,8 @@ D:\git\EnnaDinaInKudla\
 
 ## 6. Locked Shared Contracts (`src/core/types.ts`)
 
+> **Two-level house update:** `src/core/types.ts` is the current contract and replaces the listing below. The flat is on the first floor (y = 3), so `groundHeightAt` takes the walker's feet height and colliders are filtered by height. Both keys lie on the desk; the entryway hook is gone. `RESTING` covers sofa, chairs, beds and swing. `npm run check:route` checks the route, stairs and camera clearance.
+
 The input module accumulates pointer-locked mouse movement (or click-and-drag fallback when pointer lock is unavailable) during each frame and clears it after the frame reads `InputState`. Capture, pause, and resume follow section 4. Mouse deltas are also cleared on pause. In walking mode, the player controller applies the deltas to orbit the follow camera around the character, clamps vertical pitch, and interprets movement relative to the camera heading. While seated, the same deltas allow a limited look from the desk. Driving and riding use their own camera behavior.
 
 ```ts

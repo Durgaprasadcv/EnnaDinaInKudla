@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { AABBCollider, Anchor, InputState, KeyId, WorldSnapshot } from '../core/types';
+import type { AABBCollider, InputState, KeyId, SeatSpec, WorldSnapshot } from '../core/types';
 import { buildAvatar, poseAvatar } from '../core/avatar';
 import { CONFIG } from '../core/config';
-import { resolveCircleCollisions } from './collision';
+import { stepOnFoot } from './collision';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -12,6 +12,13 @@ function lerpAngle(a: number, b: number, t: number): number {
   const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
   return a + diff * t;
 }
+
+// Indoors the camera pulls in close, so it looks over the right shoulder; otherwise the body hides what you aim at.
+const INDOOR_SHOULDER = 0.45;
+const CAMERA_FLOOR_CLEARANCE = 0.35;
+
+/** Somewhere to sit or lie: the desk chair or any layout seat. standTurn is added to stand.yaw on getting up. */
+export type Seat = Pick<SeatSpec, 'seat' | 'stand' | 'eyeHeight' | 'pitch'> & { standTurn?: number };
 
 export class PlayerController {
   readonly position = new THREE.Vector3();
@@ -27,13 +34,16 @@ export class PlayerController {
   private walkPhase = 0;
   private animationTime = 0;
 
-  private seatedAnchor: Anchor;
-  private standPosition: THREE.Vector3;
+  private at: Seat; // current or last seat
+  readonly seatShift = new THREE.Vector3(); // moves the seated eye, for the swing
   private currentCamDist: number = CONFIG.player.followDistance;
+  private shoulder = 0;
+  private readonly focus = new THREE.Vector3(); // point the follow camera looks at
   private readonly orbitRay = new THREE.Ray();
   private readonly orbitBox = new THREE.Box3();
   private readonly orbitHit = new THREE.Vector3();
   private transitioning = false;
+  private transitionBlockers: readonly AABBCollider[] = [];
   private transitionProgress = 0;
   private transitionToSeat = false;
   private transitionStartPos = new THREE.Vector3();
@@ -42,9 +52,8 @@ export class PlayerController {
   private transitionEndLook = new THREE.Vector3();
   private onTransitionComplete: (() => void) | null = null;
 
-  constructor(seatedAnchor: Anchor, standPosition: THREE.Vector3) {
-    this.seatedAnchor = seatedAnchor;
-    this.standPosition = standPosition.clone();
+  constructor(private readonly desk: Seat) {
+    this.at = desk;
     this.heldKeyBadge = this.buildKeyFob();
     this.resetToDesk();
   }
@@ -84,17 +93,19 @@ export class PlayerController {
   }
 
   resetToDesk(): void {
+    this.at = this.desk;
+    this.seatShift.set(0, 0, 0);
     this.transitioning = false;
     this.transitionProgress = 0;
     this.onTransitionComplete = null;
     this.position.set(
-      this.seatedAnchor.pos[0],
-      this.seatedAnchor.pos[1],
-      this.seatedAnchor.pos[2]
+      this.at.seat.pos[0],
+      this.at.seat.pos[1],
+      this.at.seat.pos[2]
     );
-    this.yaw = this.seatedAnchor.yaw;
-    this.avatarYaw = this.seatedAnchor.yaw;
-    this.pitch = -0.05;
+    this.yaw = this.at.seat.yaw;
+    this.avatarYaw = this.at.seat.yaw;
+    this.pitch = this.at.pitch;
     this.walkPhase = 0;
     this.currentCamDist = CONFIG.player.followDistance;
     this.avatar.visible = false;
@@ -107,24 +118,23 @@ export class PlayerController {
   beginStandUp(world: WorldSnapshot, onComplete: () => void): void {
     if (this.transitioning) return;
     this.transitioning = true;
+    this.transitionBlockers = world.cameraBlockers;
     this.transitionToSeat = false;
     this.transitionProgress = 0;
 
-    // Start from current first-person desk view
-    this.transitionStartPos.set(
-      this.position.x,
-      this.position.y + CONFIG.player.eyeHeightSeated,
-      this.position.z
-    );
+    // Start from current first-person seated view
+    this.transitionStartPos.copy(this.position).add(this.seatShift);
+    this.transitionStartPos.y += this.at.eyeHeight;
+    this.seatShift.set(0, 0, 0);
     this.transitionStartLook.set(
       this.transitionStartPos.x - Math.sin(this.yaw) * 4,
       this.transitionStartPos.y + Math.sin(this.pitch) * 4,
       this.transitionStartPos.z - Math.cos(this.yaw) * 4
     );
 
-    // End in third-person follow camera behind standing avatar facing toward front door (+Z)
-    this.position.copy(this.standPosition);
-    this.yaw = Math.PI * 0.88;
+    // End in third-person follow camera behind standing avatar
+    this.position.set(...this.at.stand.pos);
+    this.yaw = this.at.stand.yaw + (this.at.standTurn ?? 0);
     this.avatarYaw = this.yaw;
     this.pitch = CONFIG.player.followDefaultPitch;
     this.syncAvatarTransform(0, false, false);
@@ -132,17 +142,15 @@ export class PlayerController {
 
     const endCam = this.computeFollowCameraPos(world, 0, true);
     this.transitionEndPos.copy(endCam);
-    this.transitionEndLook.set(
-      this.position.x,
-      this.position.y + CONFIG.player.followPivotHeight,
-      this.position.z
-    );
+    this.transitionEndLook.copy(this.focus);
 
     this.onTransitionComplete = onComplete;
   }
 
-  beginSitDown(camera: THREE.PerspectiveCamera, onComplete: () => void): void {
+  beginSitDown(seat: Seat, world: WorldSnapshot, camera: THREE.PerspectiveCamera, onComplete: () => void): void {
     if (this.transitioning) return;
+    this.at = seat;
+    this.transitionBlockers = world.cameraBlockers;
     this.transitioning = true;
     this.transitionToSeat = true;
     this.transitionProgress = 0;
@@ -153,12 +161,12 @@ export class PlayerController {
     this.transitionStartLook.copy(camera.position).addScaledVector(dir, 4);
 
     this.transitionEndPos.set(
-      this.seatedAnchor.pos[0],
-      this.seatedAnchor.pos[1] + CONFIG.player.eyeHeightSeated,
-      this.seatedAnchor.pos[2]
+      this.at.seat.pos[0],
+      this.at.seat.pos[1] + this.at.eyeHeight,
+      this.at.seat.pos[2]
     );
-    this.yaw = this.seatedAnchor.yaw;
-    this.pitch = -0.05;
+    this.yaw = this.at.seat.yaw;
+    this.pitch = this.at.pitch;
     this.transitionEndLook.set(
       this.transitionEndPos.x - Math.sin(this.yaw) * 4,
       this.transitionEndPos.y + Math.sin(this.pitch) * 4,
@@ -179,77 +187,68 @@ export class PlayerController {
     this.avatar.visible = true;
   }
 
-  private computeFollowCameraPos(
-    world: WorldSnapshot,
-    dt: number,
-    snap = false
-  ): THREE.Vector3 {
-    const pivot = new THREE.Vector3(
-      this.position.x,
-      this.position.y + CONFIG.player.followPivotHeight,
-      this.position.z
-    );
-
-    const cosP = Math.cos(this.pitch);
-    const sinP = Math.sin(this.pitch);
-    // Offset opposite to camera forward (-sin(yaw)*cosP, -sinP, -cos(yaw)*cosP)
-    const dirX = Math.sin(this.yaw) * cosP;
-    const dirY = sinP;
-    const dirZ = Math.cos(this.yaw) * cosP;
-
-    const maxDist: number = CONFIG.player.followDistance;
+  /** How far a camera-sized probe travels from `from` before meeting a blocker. */
+  private clearance(from: THREE.Vector3, dir: THREE.Vector3, max: number, blockers: readonly AABBCollider[]): number {
     const radius = CONFIG.player.cameraRadius;
-    let clearDist = maxDist;
-    this.orbitRay.origin.copy(pivot);
-    this.orbitRay.direction.set(dirX, dirY, dirZ);
-    for (const box of world.cameraBlockers) {
+    let clear = max;
+    this.orbitRay.origin.copy(from);
+    this.orbitRay.direction.copy(dir);
+    for (const box of blockers) {
       this.orbitBox.min.set(box.minX, box.minY ?? 0, box.minZ);
       this.orbitBox.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
       this.orbitBox.expandByScalar(radius);
       // The focus can be inside the padded margin next to a wall.
       // Let the camera move away from the wall, but prevent crossing the wall itself.
-      if (this.orbitBox.containsPoint(pivot)) {
+      if (this.orbitBox.containsPoint(from)) {
         this.orbitBox.min.addScalar(radius);
         this.orbitBox.max.addScalar(-radius);
       }
-      if (this.orbitBox.containsPoint(pivot)) {
-        clearDist = 0;
+      if (this.orbitBox.containsPoint(from)) return 0;
+      const hit = this.orbitRay.intersectBox(this.orbitBox, this.orbitHit);
+      if (hit) clear = Math.min(clear, Math.max(0, hit.distanceTo(from) - 0.02));
+    }
+    return clear;
+  }
+
+  private computeFollowCameraPos(world: WorldSnapshot, dt: number, snap = false): THREE.Vector3 {
+    const { x, y, z } = this.position;
+    const focus = this.focus.set(x, y + CONFIG.player.followPivotHeight, z);
+    const headY = focus.y;
+    const indoors = world.indoorRects.some(
+      (r) => headY > r.floorY && headY < r.ceilingY && x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ
+    );
+
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const sideRoom = this.clearance(focus, right, INDOOR_SHOULDER, world.cameraBlockers);
+    const side = indoors ? sideRoom : 0;
+    this.shoulder += (side - this.shoulder) * (snap ? 1 : Math.min(1, dt * 8));
+    if (this.shoulder > sideRoom) this.shoulder = sideRoom; // never lean into a wall's padding
+    focus.addScaledVector(right, this.shoulder);
+
+    // Offset opposite to camera forward (-sin(yaw)*cosP, -sinP, -cos(yaw)*cosP)
+    const cosP = Math.cos(this.pitch);
+    const dir = new THREE.Vector3(Math.sin(this.yaw) * cosP, Math.sin(this.pitch), Math.cos(this.yaw) * cosP);
+    let clearDist = this.clearance(focus, dir, CONFIG.player.followDistance, world.cameraBlockers);
+
+    // Trace the floor outward from the feet, so a stair rising behind the player shortens the view
+    // and a level overhead is never mistaken for ground.
+    const step = 0.4;
+    let floor = y;
+    let gap = CONFIG.player.followPivotHeight - CAMERA_FLOOR_CLEARANCE;
+    for (let d = step; d < clearDist + step; d += step) {
+      floor = world.groundHeightAt(focus.x + dir.x * d, focus.z + dir.z * d, floor) ?? CONFIG.world.groundY;
+      const next = headY + dir.y * d - floor - CAMERA_FLOOR_CLEARANCE;
+      if (next < 0) {
+        clearDist = Math.min(clearDist, d - step + (step * gap) / (gap - next));
         break;
       }
-      const hit = this.orbitRay.intersectBox(this.orbitBox, this.orbitHit);
-      if (hit) clearDist = Math.min(clearDist, Math.max(0, hit.distanceTo(pivot) - 0.02));
+      gap = next;
     }
 
-    if (snap || clearDist < this.currentCamDist) {
-      // Pull in immediately on obstruction so camera never clips behind walls
-      this.currentCamDist = clearDist;
-    } else {
-      // Ease back out gently when space opens up
-      this.currentCamDist += (clearDist - this.currentCamDist) * Math.min(1, dt * 6.5);
-    }
-
-    const outX = pivot.x + dirX * this.currentCamDist;
-    let outY = pivot.y + dirY * this.currentCamDist;
-    const outZ = pivot.z + dirZ * this.currentCamDist;
-
-    // Apply layout-driven ceiling/porch clamp via WorldSnapshot.indoorRects + ceilingY
-    const insideIndoor = world.indoorRects.some(
-      (r) =>
-        (pivot.x >= r.minX - 0.1 &&
-          pivot.x <= r.maxX + 0.1 &&
-          pivot.z >= r.minZ - 0.1 &&
-          pivot.z <= r.maxZ + 0.1) ||
-        (outX >= r.minX - 0.1 &&
-          outX <= r.maxX + 0.1 &&
-          outZ >= r.minZ - 0.1 &&
-          outZ <= r.maxZ + 0.1)
-    );
-    if (insideIndoor) {
-      outY = Math.min(outY, world.ceilingY);
-    }
-    outY = Math.max(0.45, outY);
-
-    return new THREE.Vector3(outX, outY, outZ);
+    // Pull in at once, or the lens spends frames beyond a wall. Ease back out gently.
+    // The result stays on the swept ray: moving it afterwards could put it through something.
+    this.currentCamDist = snap ? clearDist : Math.min(clearDist, this.currentCamDist + (clearDist - this.currentCamDist) * Math.min(1, dt * 6.5));
+    return focus.clone().addScaledVector(dir, this.currentCamDist);
   }
 
   private syncAvatarTransform(dt: number, moving: boolean, sprinting: boolean): void {
@@ -278,7 +277,12 @@ export class PlayerController {
     const t = this.transitionProgress;
     const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
-    camera.position.lerpVectors(this.transitionStartPos, this.transitionEndPos, eased);
+    // Keep the glide in sight of the seat, so it never cuts through a wall or door frame
+    const eye = this.transitionToSeat ? this.transitionEndPos : this.transitionStartPos;
+    const way = new THREE.Vector3().lerpVectors(this.transitionStartPos, this.transitionEndPos, eased).sub(eye);
+    const reach = way.length();
+    if (reach > 0) way.divideScalar(reach);
+    camera.position.copy(eye).addScaledVector(way, this.clearance(eye, way, reach, this.transitionBlockers));
     const look = new THREE.Vector3().lerpVectors(
       this.transitionStartLook,
       this.transitionEndLook,
@@ -290,13 +294,13 @@ export class PlayerController {
       this.transitioning = false;
       if (this.transitionToSeat) {
         this.position.set(
-          this.seatedAnchor.pos[0],
-          this.seatedAnchor.pos[1],
-          this.seatedAnchor.pos[2]
+          this.at.seat.pos[0],
+          this.at.seat.pos[1],
+          this.at.seat.pos[2]
         );
         this.avatar.visible = false;
       } else {
-        this.position.copy(this.standPosition);
+        this.position.set(...this.at.stand.pos);
         this.avatar.visible = true;
       }
       const cb = this.onTransitionComplete;
@@ -316,7 +320,7 @@ export class PlayerController {
     this.yaw -= input.lookDeltaX * sens;
     this.pitch -= input.lookDeltaY * sens;
 
-    const baseYaw = this.seatedAnchor.yaw;
+    const baseYaw = this.at.seat.yaw;
     const relYaw = Math.atan2(Math.sin(this.yaw - baseYaw), Math.cos(this.yaw - baseYaw));
     const clampedRelYaw = clamp(
       relYaw,
@@ -333,9 +337,9 @@ export class PlayerController {
     const breathe = Math.sin(time * 1.4) * 0.012;
     camera.position.set(
       this.position.x,
-      this.position.y + CONFIG.player.eyeHeightSeated + breathe,
+      this.position.y + this.at.eyeHeight + breathe,
       this.position.z
-    );
+    ).add(this.seatShift);
     camera.rotation.order = 'YXZ';
     camera.rotation.set(this.pitch, this.yaw, 0);
   }
@@ -384,20 +388,8 @@ export class PlayerController {
     const speed = input.sprint ? CONFIG.player.sprintSpeed : CONFIG.player.walkSpeed;
     const prevX = this.position.x;
     const prevZ = this.position.z;
-    this.position.x += moveX * speed * dt;
-    this.position.z += moveZ * speed * dt;
-
-    const allColliders = [...world.solidColliders, ...vehicleColliders];
-    resolveCircleCollisions(this.position, CONFIG.player.radius, allColliders);
-
-    // Prevent stepping onto non-walkable ground (e.g., coastal ocean)
-    const targetFloorY = world.groundHeightAt(this.position.x, this.position.z);
-    if (targetFloorY === null) {
-      this.position.x = prevX;
-      this.position.z = prevZ;
-    } else {
-      this.position.y += (targetFloorY - this.position.y) * Math.min(1, dt * 12);
-    }
+    const colliders = [...world.solidColliders, ...vehicleColliders];
+    stepOnFoot(this.position, moveX * speed * dt, moveZ * speed * dt, dt, colliders, world.groundHeightAt);
 
     const translated = Math.hypot(this.position.x - prevX, this.position.z - prevZ) > 0.001;
     this.syncAvatarTransform(dt, translated, input.sprint);
@@ -407,7 +399,7 @@ export class PlayerController {
     this.avatar.visible = this.currentCamDist >= 1.15;
     camera.position.copy(camPos);
     if (this.currentCamDist > 0.001) {
-      camera.lookAt(this.position.x, this.position.y + CONFIG.player.followPivotHeight, this.position.z);
+      camera.lookAt(this.focus);
     } else {
       camera.rotation.order = 'YXZ';
       camera.rotation.set(-this.pitch, this.yaw, 0);

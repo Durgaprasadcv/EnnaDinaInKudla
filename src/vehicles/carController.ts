@@ -25,7 +25,7 @@ function makeWheel(): THREE.Group {
 
 export class CarController extends VehicleBase {
   readonly id: VehicleId = 'car';
-  readonly displayName = 'Car';
+  readonly displayName = 'Jimny';
 
   private wheels: THREE.Group[] = [];
   private frontPivots: THREE.Group[] = [];

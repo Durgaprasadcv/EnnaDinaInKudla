@@ -6,6 +6,7 @@ const GAUGE_LEN = 2 * Math.PI * 34 * 0.75; // 270° arc of the r=34 speed ring
 
 const MODE_LABELS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'At Computer Desk',
+  RESTING: 'Resting',
   WALKING: 'On Foot',
   DRIVING_CAR: 'Driving Car',
   RIDING_BIKE: 'Riding Scooter',
@@ -13,6 +14,7 @@ const MODE_LABELS: Record<GameMode, string> = {
 
 const CONTROL_HINTS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'E / Space: Stand up  •  Esc: Pause  •  R: Reset',
+  RESTING: 'E / Space: Get up  •  Esc: Pause  •  R: Reset',
   WALKING: 'WASD: Move  •  Shift: Sprint  •  E: Interact  •  Esc: Pause (all keys)',
   DRIVING_CAR: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
   RIDING_BIKE: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
@@ -47,7 +49,7 @@ export class Hud {
     root.innerHTML = `
       <div class="hud-top-left">
         <div class="hud-card">
-          <div class="hud-title">EnnaDinaInKudla</div>
+          <div class="hud-title">Enna Dina In Kudla</div>
           <div class="hud-row">
             <span class="badge" id="hud-mode">At Computer Desk</span>
             <span class="badge">
@@ -94,14 +96,14 @@ export class Hud {
 
       <div class="pause-overlay" id="hud-pause-overlay">
         <div class="pause-card">
-          <div class="pause-title">EnnaDinaInKudla</div>
+          <div class="pause-title">Enna Dina In Kudla</div>
           <div class="pause-subtitle" id="hud-pause-subtitle">Click to start at your computer desk</div>
           <div class="pause-cta" id="hud-pause-cta">Click to Play</div>
           <div class="how-to">
             <div class="how-to-title">How to play</div>
             <ol class="how-to-steps">
               <li>Stand up from your computer</li>
-              <li>Grab the <b class="car">car</b> or <b class="bike">scooter</b> keys by the front door</li>
+              <li>Grab the <b class="car">car</b> or <b class="bike">scooter</b> keys from your desk</li>
               <li>Walk to that vehicle and ride around Kudla</li>
             </ol>
             <div class="key-grid">
@@ -161,7 +163,7 @@ export class Hud {
   }
 
   update(snapshot: HudSnapshot, hasStarted: boolean): void {
-    this.modeEl.textContent = MODE_LABELS[snapshot.mode];
+    this.modeEl.textContent = snapshot.activity ?? MODE_LABELS[snapshot.mode];
     this.controlsEl.textContent = CONTROL_HINTS[snapshot.mode];
 
     this.keyDotEl.className = 'key-dot';
@@ -188,7 +190,7 @@ export class Hud {
     const showDragHint =
       !snapshot.paused &&
       !snapshot.pointerLocked &&
-      (snapshot.mode === 'WALKING' || snapshot.mode === 'SEATED_AT_DESK');
+      (snapshot.mode === 'WALKING' || snapshot.mode === 'SEATED_AT_DESK' || snapshot.mode === 'RESTING');
     this.lookHintEl.classList.toggle('hidden', !showDragHint);
 
     const walking = !snapshot.paused && snapshot.mode === 'WALKING';
@@ -240,7 +242,7 @@ export class Hud {
 
     // Zoom in smoothly when indoors so desk, key hook & doorway markers stay readable
     const rects = this.houseRects;
-    const onFoot = data.mode === 'WALKING' || data.mode === 'SEATED_AT_DESK';
+    const onFoot = data.mode !== 'DRIVING_CAR' && data.mode !== 'RIDING_BIKE';
     const indoors = onFoot && rects.some(
       (rect) => data.playerX >= rect.minX && data.playerX <= rect.maxX &&
         data.playerZ >= rect.minZ && data.playerZ <= rect.maxZ

@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 
+export interface GuideGoal {
+  x: number;
+  y: number;
+  z: number;
+  color: string;
+  height?: number; // how high the arrow floats over the goal
+  small?: boolean; // tabletop goal: small arrow, no ground ring
+}
+
 /**
- * Floating arrow plus ground ring over the player's next goal (keys, door, vehicle, home).
+ * Floating arrow plus ground ring over the player's next goal (desk keys, route waypoint, vehicle, home).
  * Drawn on top of walls so it also shows the way out of the house.
  */
 export class GuideMarker {
@@ -21,14 +30,16 @@ export class GuideMarker {
     this.group.visible = false;
   }
 
-  /** Pass null to hide. `height` is how high the arrow floats over the goal. */
-  update(target: { x: number; y: number; z: number; color: string; height?: number } | null, time: number): void {
+  /** Pass null to hide. */
+  update(target: GuideGoal | null, time: number): void {
     this.group.visible = target !== null;
     if (!target) return;
     this.mat.color.set(target.color);
     this.group.position.set(target.x, target.y, target.z);
-    this.arrow.position.y = (target.height ?? 2.2) + Math.sin(time * 3) * 0.12;
+    this.arrow.position.y = (target.height ?? 2.2) + Math.sin(time * 3) * (target.small ? 0.04 : 0.12);
     this.arrow.rotation.y = time * 1.5;
+    this.arrow.scale.setScalar(target.small ? 0.4 : 1);
+    this.ring.visible = !target.small;
     const pulse = 1 + Math.sin(time * 3) * 0.08;
     this.ring.scale.set(pulse, pulse, pulse);
   }

@@ -115,6 +115,7 @@ export class InputManager {
     const tPressed = this.consume('KeyT');
     const hPressed = this.consume('KeyH');
 
+    const seated = mode === 'SEATED_AT_DESK' || mode === 'RESTING';
     const mounted = mode === 'DRIVING_CAR' || mode === 'RIDING_BIKE';
 
     const dx = this.lookDeltaX;
@@ -128,7 +129,7 @@ export class InputManager {
       sprint: mode === 'WALKING' && (this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight')),
       handbrake: mounted && this.keysDown.has('Space'),
       interactPressed: mode === 'WALKING' && ePressed,
-      standPressed: mode === 'SEATED_AT_DESK' && (ePressed || spacePressed),
+      standPressed: seated && (ePressed || spacePressed),
       exitPressed: mounted && (ePressed || fPressed),
       cameraTogglePressed: mounted && cPressed,
       resetPressed,

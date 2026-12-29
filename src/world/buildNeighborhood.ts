@@ -199,31 +199,52 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     group.add(s2);
   }
 
-  // Driveway connecting front porch directly to the south road
-  addSimpleBox(group, 10.6, 0.04, 11.4, 0, 0.005, 8.8, '#b9b4aa', { castShadow: false, roughness: 0.92 });
-
-  // Low Kudla laterite compound walls around player's plot (wide 10.8m open driveway gate at front!)
-  const wallColor = '#a6573b';
-  const addCompoundWall = (id: string, cx: number, cz: number, w: number, d: number): void => {
-    addSimpleBox(group, w, 1.15, d, cx, 0.575, cz, wallColor);
-    colliders.push({
-      id,
-      minX: cx - w / 2,
-      maxX: cx + w / 2,
-      minZ: cz - d / 2,
-      maxZ: cz + d / 2,
-      maxY: 1.15,
-    });
+  // Home plot: concrete courtyard, carport floor and a short apron to the south road
+  const slab = (x0: number, x1: number, z0: number, z1: number, color: string): void => {
+    addSimpleBox(group, x1 - x0, 0.04, z1 - z0, (x0 + x1) / 2, -0.005, (z0 + z1) / 2, color, { castShadow: false, roughness: 0.95 });
   };
-  addCompoundWall('yard_back', 0, -9.8, 19.6, 0.36);
-  addCompoundWall('yard_left', -9.8, 1.4, 0.36, 22.8);
-  addCompoundWall('yard_right', 9.8, 1.4, 0.36, 22.8);
-  // Front wall split around wide driveway gate (-5.4 to +5.4)
-  addCompoundWall('yard_front_left', -7.6, 12.6, 4.4, 0.36);
-  addCompoundWall('yard_front_right', 7.6, 12.6, 4.4, 0.36);
-  // Gate pillars
-  addSimpleBox(group, 0.65, 1.55, 0.65, -5.4, 0.775, 12.6, '#d8c7b2');
-  addSimpleBox(group, 0.65, 1.55, 0.65, 5.4, 0.775, 12.6, '#d8c7b2');
+  slab(-12.4, 0, -3, 12.4, '#a5a39c');
+  slab(0, 9, 6, 12.4, '#a5a39c');
+  slab(-7.9, -1.7, 12.4, 13, '#a8876b');
+
+  // Laterite boundary walls, with a gate gap (x -7.9 to -1.7) straight behind the parked car
+  const laterite = '#9a5a42';
+  const addCompoundWall = (id: string, x0: number, x1: number, z0: number, z1: number, h: number): void => {
+    addSimpleBox(group, x1 - x0, h, z1 - z0, (x0 + x1) / 2, h / 2, (z0 + z1) / 2, laterite);
+    colliders.push({ id, minX: x0, maxX: x1, minZ: z0, maxZ: z1, minY: 0, maxY: h });
+  };
+  addCompoundWall('yard_back', -12.6, 13.6, -14, -13.64, 1.6);
+  addCompoundWall('yard_left', -12.6, -12.24, -13.64, 12.04, 1.7);
+  addCompoundWall('yard_right', 13.24, 13.6, -13.64, 12.04, 1.3);
+  addCompoundWall('yard_front_left', -12.6, -7.9, 12.04, 12.4, 1.15);
+  addCompoundWall('yard_front_right', -1.7, 13.6, 12.04, 12.4, 1.15);
+  for (const x of [-8.15, -1.45]) {
+    addSimpleBox(group, 0.48, 1.5, 0.44, x, 0.75, 12.22, '#d8c7b2'); // gate pillars, inside the wall ends
+    addSimpleBox(group, 0.3, 0.25, 0.6, x, 0.125, 12.72, laterite);  // apron edging
+  }
+
+  // Clothes line along the west wall (visual only)
+  for (const z of [-1, 7]) addSimpleBox(group, 0.06, 2.1, 0.06, -11.9, 1.05, z, '#4a4f54');
+  addSimpleBox(group, 0.015, 0.015, 8, -11.9, 2.05, 3, '#dddddd', { castShadow: false });
+  ['#2f66b5', '#e8dcb0', '#f0f0ee', '#e98a80', '#3c4046', '#d774b8', '#3fb79b'].forEach((color, i) => {
+    addSimpleBox(group, 0.02, 0.75 + (i % 3) * 0.15, 0.75, -11.9, 1.65 - (i % 3) * 0.075, i, color);
+  });
+
+  // Greenery over the walls and in the side yard (visual only, out of the way)
+  const bushGeo = new THREE.DodecahedronGeometry(1, 0);
+  const bushMats = ['#3f7a3c', '#568f45'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+  const bushes: Array<[number, number, number]> = [
+    [-13.9, -9, 1.5], [-14.1, -5, 1.8], [-13.8, -1, 1.4], [-14.1, 3, 1.7], [-13.9, 7, 1.5],
+    [12.4, 5, 0.8], [12.3, 7.4, 1], [12.4, 11, 0.9], [12.2, -1.6, 0.8],
+  ];
+  bushes.forEach(([x, z, r], i) => {
+    const bush = new THREE.Mesh(bushGeo, bushMats[i % 2]);
+    bush.position.set(x, r * 0.8, z);
+    bush.scale.set(r, r * 1.2, r);
+    bush.rotation.y = i;
+    bush.castShadow = true;
+    group.add(bush);
+  });
 
   // Neighboring Kudla houses around the loop
   const neighbors: Array<[number, number, number, number, number, string, string, number]> = [
@@ -261,10 +282,10 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
 
   // Coconut palms around yard, roads, and coastal edge
   const palmSpots: Array<[number, number, number]> = [
-    [-8.2, -7.8, 7.6],
-    [8.2, -7.4, 8.1],
-    [-8.4, 9.8, 7.2],
-    [8.4, 9.6, 8.4],
+    [-10.6, -9.5, 7.6],
+    [11.4, 1.8, 8.1],
+    [-11.6, 10.9, 7.2],
+    [11.6, 9.3, 8.4],
     [-16, 10.5, 7.9],
     [16, 10.5, 8.2],
     [-46, 10.5, 9.0],
@@ -359,6 +380,11 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
 
   // After cameraBlockers on purpose: moving autos block cars and people, not the camera.
   const updateStreetLife = buildStreetLife(group, colliders);
+  // Explicit heights throughout: the home's levels overlap in plan.
+  for (const c of colliders) {
+    c.minY ??= 0;
+    c.maxY ??= 5;
+  }
   let lastTime = 0;
 
   return {

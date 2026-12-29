@@ -1,5 +1,6 @@
 export type GameMode =
   | 'SEATED_AT_DESK'
+  | 'RESTING' // on any seat, bed or swing except the desk chair
   | 'WALKING'
   | 'DRIVING_CAR'
   | 'RIDING_BIKE';
@@ -31,13 +32,29 @@ export interface FloorRect {
   maxZ: number;
 }
 
+/** Indoor area at one level. The camera clamp applies only while the player is on that level. */
+export interface IndoorRect extends FloorRect {
+  floorY: number;
+  ceilingY: number;
+}
+
+/** Walkable rectangle. Flat at `y`, or a ramp along Z from `y` (at minZ) to `yAtMaxZ` (at maxZ). */
+export interface WalkSurface extends FloorRect {
+  id: string;
+  y: number;
+  yAtMaxZ?: number;
+}
+
 export interface WorldSnapshot {
   anchors: Readonly<HouseLayoutSpec['anchors']>;
-  solidColliders: readonly AABBCollider[];
+  solidColliders: readonly AABBCollider[]; // levels overlap in plan: filter by height with blocksBody()
   cameraBlockers: readonly AABBCollider[]; // minY and maxY always set
-  indoorRects: readonly FloorRect[];      // rooms[] plus porch canopy
-  ceilingY: number;                       // camera stays below this inside indoorRects
-  groundHeightAt: (x: number, z: number) => number | null;
+  indoorRects: readonly IndoorRect[];
+  /**
+   * Highest walkable surface no more than CONFIG.world.stepUp above `fromY` (feet height).
+   * Omit `fromY` for ground level (vehicles). null = not walkable.
+   */
+  groundHeightAt: (x: number, z: number, fromY?: number) => number | null;
 }
 
 export interface Interactable {
@@ -82,6 +99,8 @@ export interface HudSnapshot {
   playerYaw: number;
   carPos: Vec3;
   bikePos: Vec3;
+  activity: string | null; // what the player is doing while RESTING, e.g. 'Watching TV'
+  keyLocation: 'desk' | 'hook'; // where unheld keys live, for HUD copy
 }
 
 export interface Anchor {
@@ -97,7 +116,34 @@ export interface WallOpening {
   isWindow?: boolean;
 }
 
+/** Somewhere to sit or lie down. The eye rests eyeHeight above seat.pos; seat.yaw and pitch are the first look. */
+export interface SeatSpec {
+  id: string;
+  kind: 'tv' | 'chair' | 'swing' | 'bed';
+  seat: Anchor;
+  stand: Anchor; // where the player gets up
+  eyeHeight: number;
+  pitch: number;
+}
+
 export interface HouseLayoutSpec {
+  seats: SeatSpec[];
+  floorY: number;        // floor of rooms[] and base of walls[]
+  ceilingHeight: number; // above floorY
+  surfaces: WalkSurface[]; // everything walkable above ground level
+  /**
+   * Box volumes outside the walls. mass = blocks bodies and camera; rail = blocks bodies only;
+   * slab = blocks the camera only (floors seen from below, canopies).
+   */
+  blocks: Array<{
+    id: string;
+    kind: 'mass' | 'rail' | 'slab';
+    min: [number, number, number];
+    max: [number, number, number];
+    color?: string;
+  }>;
+  /** Guide waypoints from the desk to the courtyard, in walking order. pos.y is the floor there. */
+  route: Array<{ id: string; pos: [number, number, number]; objective: string }>;
   rooms: Array<{
     id: string;
     min: [number, number]; // [x, z]
@@ -116,7 +162,9 @@ export interface HouseLayoutSpec {
   anchors: {
     computerDesk: Anchor;
     chairSeat: Anchor;
-    keyHook: Anchor;
+    standSpot: Anchor; // where the player stands after leaving the chair
+    keyCar: Anchor;    // fob resting points on the desk
+    keyBike: Anchor;
     carSpawn: Anchor;
     bikeSpawn: Anchor;
     frontDoorOut: Anchor;

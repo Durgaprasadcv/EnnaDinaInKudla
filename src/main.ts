@@ -5,17 +5,19 @@ import { CONFIG } from './core/config';
 import { GameAudio } from './core/audio';
 import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText } from './core/timeOfDay';
 import { InputManager } from './core/input';
-import type { AABBCollider, InputState, VehicleId } from './core/types';
+import type { AABBCollider, InputState, SeatSpec, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
 import { buildWorld } from './world/buildWorld';
-import { PlayerController } from './player/playerController';
+import { PlayerController, type Seat } from './player/playerController';
 import { InteractionSystem } from './player/interaction';
-import { KeysManager } from './items/keysManager';
+import { blocksBody } from './player/collision';
+import { nextWaypoint } from './player/routeGuide';
+import { KEY_LABEL, KeysManager } from './items/keysManager';
 import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
-import { GuideMarker } from './ui/guideMarker';
+import { GuideMarker, type GuideGoal } from './ui/guideMarker';
 
 declare global {
   interface Window {
@@ -108,24 +110,28 @@ function bootstrap(): void {
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
   const guide = new GuideMarker();
   scene.add(guide.group);
-  let passedFrontDoor = false; // latched once the player reaches the door with keys in hand
+  // Vehicles stay in the courtyard. Filtering keeps the live collider objects (autos move theirs each frame).
+  const groundWorld = {
+    ...world,
+    solidColliders: world.solidColliders.filter((box) => blocksBody(box, CONFIG.world.groundY)),
+  };
 
   // Player & Interaction
-  const player = new PlayerController(
-    world.anchors.chairSeat,
-    house.chairStandPosition
-  );
+  const { chairSeat, standSpot } = world.anchors;
+  // Getting up from the desk turns a little left, which puts both keys to the right of the body
+  const deskSeat: Seat = { seat: chairSeat, stand: standSpot, eyeHeight: CONFIG.player.eyeHeightSeated, pitch: -0.05, standTurn: 0.45 };
+  const player = new PlayerController(deskSeat);
   scene.add(player.avatar);
   const interaction = new InteractionSystem();
 
-  // Keys on entryway hook
-  const keysManager = new KeysManager(house.keyHookBoardPosition, store);
+  // Both keys lie on the desk
+  const keysManager = new KeysManager({ car: world.anchors.keyCar, bike: world.anchors.keyBike }, store);
   scene.add(keysManager.group);
   for (const item of keysManager.getInteractables()) {
     interaction.register(item);
   }
 
-  // Vehicles parked on driveway
+  // Vehicles parked in the courtyard
   const car = new CarController(world.anchors.carSpawn);
   const bike = new BikeController(world.anchors.bikeSpawn);
   const vehicles: Record<VehicleId, VehicleBase> = { car, bike };
@@ -151,23 +157,87 @@ function bootstrap(): void {
     kind: 'chair',
     position: {
       x: world.anchors.chairSeat.pos[0],
-      y: 0.9,
+      y: world.anchors.chairSeat.pos[1] + 0.9,
       z: world.anchors.chairSeat.pos[2],
     },
     radius: 2.3,
     getPrompt: () => 'E — Sit at computer',
     interact: () => {
       if (store.mode !== 'WALKING' || player.isTransitioning()) return;
-      player.beginSitDown(camera, () => {
+      player.beginSitDown(deskSeat, world, camera, () => {
         store.setMode('SEATED_AT_DESK');
         store.showNotice('Back at your computer');
       });
     },
   });
 
+  // Every other place to rest: sofa, chairs, beds and the swing
+  const REST: Record<SeatSpec['kind'], { prompt: string; activity: string; notice: string }> = {
+    tv: { prompt: 'E — Sit and watch TV', activity: 'Watching TV', notice: 'Watching TV — E to get up' },
+    chair: { prompt: 'E — Sit down', activity: 'Sitting', notice: 'Taking a break — E to get up' },
+    swing: { prompt: 'E — Sit on the swing', activity: 'On the swing', notice: 'Hold W to swing higher, S to slow down' },
+    bed: { prompt: 'E — Sleep', activity: 'Sleeping', notice: 'Good night — E to get up' },
+  };
+  let rest: { spec: SeatSpec; asleep: boolean; phase: number; amplitude: number } | null = null;
+  const endRest = (): void => {
+    rest = null;
+    house.setTvOn(false);
+    house.setSwingAngle(0);
+  };
+  for (const spec of DEFAULT_HOUSE_LAYOUT.seats) {
+    const [x, y, z] = spec.seat.pos;
+    interaction.register({
+      id: `seat_${spec.id}`,
+      kind: 'seat',
+      position: { x, y: y + 0.9, z },
+      radius: CONFIG.player.interactDistance,
+      getPrompt: () => REST[spec.kind].prompt,
+      interact: () => {
+        if (store.mode !== 'WALKING' || player.isTransitioning()) return;
+        player.beginSitDown(spec, world, camera, () => {
+          store.setMode('RESTING');
+          // Lying down just after dawn is only a rest, not another whole day of sleep
+          const asleep = spec.kind === 'bed' && !(hours >= PRESET_HOUR.morning && hours < PRESET_HOUR.morning + 0.5);
+          rest = { spec, asleep, phase: 0, amplitude: 0 };
+          house.setTvOn(spec.kind === 'tv');
+          store.showNotice(spec.kind === 'bed' && !asleep ? 'Good morning' : REST[spec.kind].notice);
+        });
+      },
+    });
+  }
+
+  for (const item of house.kitchen.interactables) interaction.register(item);
+  house.kitchen.notify = (message) => store.showNotice(message);
+
+  /** Swing motion and sleeping through to morning. */
+  const updateRest = (dt: number, forward: number): void => {
+    if (!rest) return;
+    if (rest.spec.kind === 'swing') {
+      const { pos, yaw } = rest.spec.seat;
+      const length = house.swingPivotY - (pos[1] + rest.spec.eyeHeight);
+      const target = forward > 0 ? 0.45 : forward < 0 ? 0.03 : 0.18;
+      rest.amplitude += (target - rest.amplitude) * Math.min(1, dt * 0.6);
+      rest.phase += dt * Math.sqrt(9.81 / length);
+      const angle = rest.amplitude * Math.sin(rest.phase);
+      house.setSwingAngle(angle);
+      const out = length * Math.sin(angle);
+      player.seatShift.set(-Math.sin(yaw) * out, length * (1 - Math.cos(angle)), -Math.cos(yaw) * out);
+    } else if (rest.asleep) {
+      const left = (PRESET_HOUR.morning - hours + 24) % 24;
+      if (dt >= left) { // one hour a second
+        hours = PRESET_HOUR.morning;
+        rest.asleep = false;
+        store.showNotice('Good morning');
+      } else {
+        hours = (hours + dt) % 24;
+      }
+    }
+  };
+
   // Register vehicle interactables
   for (const id of ['car', 'bike'] as VehicleId[]) {
     const vehicle = vehicles[id];
+    const keysNeeded = id === 'car' ? 'Jimny keys needed — on your desk' : 'Scooter keys needed — on your desk';
     interaction.register({
       id: `vehicle_${id}`,
       kind: id === 'car' ? 'vehicle_car' : 'vehicle_bike',
@@ -175,19 +245,13 @@ function bootstrap(): void {
       radius: id === 'car' ? 3.4 : 2.9,
       getPrompt: () => {
         if (store.heldKey === id) {
-          return id === 'car' ? 'E — Drive Car' : 'E — Ride Scooter';
+          return id === 'car' ? 'E — Enter Jimny' : 'E — Mount scooter';
         }
-        return id === 'car'
-          ? 'Need Car Keys (Red) from entryway hook'
-          : 'Need Scooter Keys (Blue) from entryway hook';
+        return keysNeeded;
       },
       interact: () => {
         if (store.heldKey !== id) {
-          store.showNotice(
-            id === 'car'
-              ? 'Grab the red Car Keys from the hook inside the front door!'
-              : 'Grab the blue Scooter Keys from the hook inside the front door!'
-          );
+          store.showNotice(keysNeeded);
           return;
         }
         // Keep pointer lock active when mounting so driving never triggers a pause.
@@ -196,7 +260,7 @@ function bootstrap(): void {
         store.setMode(id === 'car' ? 'DRIVING_CAR' : 'RIDING_BIKE');
         store.showNotice(
           id === 'car'
-            ? 'Driving Car — WASD to drive, C for camera, E/F to exit'
+            ? 'Driving Jimny — WASD to drive, C for camera, E/F to exit'
             : 'Riding Scooter — WASD to ride, C for camera, E/F to exit'
         );
       },
@@ -227,13 +291,62 @@ function bootstrap(): void {
     paused: true,
   };
 
+  // Guide state: last waypoint, its direction, and whether the held key's vehicle has just been parked
+  const down = [world.anchors.standSpot.pos, ...DEFAULT_HOUSE_LAYOUT.route.map((r) => r.pos)];
+  const up = down.slice(1).reverse();
+  let guideStep: number | null = null;
+  let guideUp = false;
+  let parked = false;
+  store.events.on('keyChanged', () => { parked = false; });
+
+  const guideOnFoot = (): { goal: GuideGoal; objective: string } => {
+    const a = world.anchors;
+    const key = store.heldKey;
+    // After parking, climbing the stair with the key still in hand means going back to swap.
+    const goingUp = !key || (parked && player.position.y > CONFIG.world.groundY + 0.3);
+    if (goingUp !== guideUp) guideStep = null;
+    guideUp = goingUp;
+    const pts = goingUp ? up : down;
+    const i = (guideStep = nextWaypoint(pts, player.position, guideStep));
+    const color = !key || goingUp ? '#ffd166' : key === 'car' ? '#ef473a' : '#3b9eff';
+
+    if (i < pts.length) {
+      const [x, y, z] = pts[i];
+      return {
+        goal: { x, y, z, color },
+        objective: !goingUp
+          ? DEFAULT_HOUSE_LAYOUT.route[i - 1].objective
+          : key ? 'Go up to your desk to swap keys' : 'Go back to your desk for a key',
+      };
+    }
+    if (!key || goingUp) {
+      const [c, b] = [a.keyCar.pos, a.keyBike.pos];
+      return {
+        goal: { x: (c[0] + b[0]) / 2, y: c[1], z: (c[2] + b[2]) / 2, color, height: 0.4, small: true },
+        objective: key ? 'Swap keys on your desk' : 'Choose a key on your desk',
+      };
+    }
+    const { x, y, z } = vehicles[key].position;
+    const name = key === 'car' ? 'Jimny' : 'scooter';
+    return {
+      goal: { x, y, z, color, height: key === 'car' ? 3.0 : 2.4 },
+      objective: parked
+        ? `Take the ${name} again, or go up to your desk for the ${KEY_LABEL[key === 'car' ? 'bike' : 'car']}`
+        : `Walk to the ${name} and press E`,
+    };
+  };
+
   const resetAll = (): void => {
     input.exitPointerLock();
     input.clearAll();
     car.reset();
     bike.reset();
     keysManager.reset();
+    parked = false;
+    guideStep = null;
     player.resetToDesk();
+    endRest();
+    house.kitchen.reset();
     player.updateSeated(0, 0, idleInput, camera);
     store.setMode('SEATED_AT_DESK');
     store.cameraView = 'chase';
@@ -331,19 +444,22 @@ function bootstrap(): void {
       let prompt: string | null = null;
       let speedKmh = 0;
 
-      if (modeSnapshot === 'SEATED_AT_DESK') {
+      if (modeSnapshot === 'SEATED_AT_DESK' || modeSnapshot === 'RESTING') {
+        if (!player.isTransitioning()) updateRest(dt, inputState.forward);
         player.updateSeated(dt, elapsed, inputState, camera);
         if (!player.isTransitioning()) {
-          prompt = 'E / Space — Stand up from computer';
+          prompt = !rest ? 'E / Space — Stand up'
+            : `${rest.spec.kind === 'swing' ? 'W — Swing higher  •  ' : ''}E / Space — Get up`;
           if (inputState.standPressed) {
             player.beginStandUp(world, () => {
               store.setMode('WALKING');
-              store.showNotice('Grab Car (red) or Scooter (blue) keys by the front door!');
+              if (modeSnapshot === 'SEATED_AT_DESK' && !store.heldKey) store.showNotice('Choose the Jimny or scooter keys on your desk');
             });
+            endRest();
           }
         }
-        car.update(dt, null, world.solidColliders as AABBCollider[]);
-        bike.update(dt, null, world.solidColliders as AABBCollider[]);
+        car.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
+        bike.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
       } else if (modeSnapshot === 'WALKING') {
         const vehicleColliders = [car.getCollider(), bike.getCollider()];
         player.updateWalking(dt, inputState, world, vehicleColliders, camera);
@@ -356,15 +472,15 @@ function bootstrap(): void {
           }
         }
 
-        car.update(dt, null, world.solidColliders as AABBCollider[]);
-        bike.update(dt, null, world.solidColliders as AABBCollider[]);
+        car.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
+        bike.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
       } else if (activeVehicle) {
         if (inputState.cameraTogglePressed) {
           store.toggleCameraView();
         }
 
         const otherCollider = getOtherVehicleCollider(activeVehicle.id);
-        const driveColliders = [...world.solidColliders, otherCollider];
+        const driveColliders = [...groundWorld.solidColliders, otherCollider];
         activeVehicle.update(
           dt,
           inputState,
@@ -375,20 +491,21 @@ function bootstrap(): void {
           world.cameraBlockers
         );
         const other = activeVehicle.id === 'car' ? bike : car;
-        other.update(dt, null, world.solidColliders as AABBCollider[]);
+        other.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
 
         speedKmh = activeVehicle.getSpeedKmh();
         if (activeVehicle.canExit()) {
           prompt = `E / F — Exit ${activeVehicle.displayName}`;
           if (inputState.exitPressed) {
-            const exitSpot = activeVehicle.getExitPosition(world, otherCollider);
+            const exitSpot = activeVehicle.getExitPosition(groundWorld, otherCollider);
             if (!exitSpot) {
               store.showNotice('No room to get out here. Move away from walls and try again.');
             } else {
               activeVehicle.exit();
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
               store.setMode('WALKING');
-              store.showNotice(`Exited ${activeVehicle.displayName}. Swap keys at the hook to take the other vehicle.`);
+              parked = true;
+              store.showNotice(`Exited ${activeVehicle.displayName}. The other key is upstairs on your desk.`);
             }
           }
         } else {
@@ -402,34 +519,15 @@ function bootstrap(): void {
       store.speedKmh = speedKmh;
       store.prompt = prompt;
 
-      // Guide marker and objective: keys -> front door -> vehicle; home when far away
-      const a = world.anchors;
-      const floor = CONFIG.world.floorY;
-      let goal: { x: number; y: number; z: number; color: string; height?: number } | null = null;
+      // Guide marker and objective: desk keys -> route -> vehicle; parking when far away
+      let goal: GuideGoal | null = null;
       let objective: string | null = null;
-      if (modeSnapshot === 'WALKING' && !player.isTransitioning()) {
-        const key = store.heldKey;
-        if (!key) {
-          passedFrontDoor = false;
-          goal = { x: a.keyHook.pos[0], y: floor, z: a.keyHook.pos[2], color: '#ffd166', height: a.keyHook.pos[1] + 0.7 };
-          objective = 'Get the red car keys or blue scooter keys from the hook';
-        } else {
-          const door = a.frontDoorOut.pos;
-          if (Math.hypot(player.position.x - door[0], player.position.z - door[2]) < 1.5) passedFrontDoor = true;
-          const v = key === 'car' ? car : bike;
-          const color = key === 'car' ? '#ef473a' : '#3b9eff';
-          if (!passedFrontDoor) {
-            goal = { x: door[0], y: floor, z: door[2], color };
-            objective = 'Head out of the front door';
-          } else {
-            goal = { x: v.position.x, y: v.position.y, z: v.position.z, color, height: key === 'car' ? 3.0 : 2.4 };
-            objective = key === 'car' ? 'Walk to the car and press E' : 'Walk to the scooter and press E';
-          }
-        }
+      if (modeSnapshot === 'WALKING') {
+        ({ goal, objective } = guideOnFoot());
       } else if (activeVehicle) {
-        const home = a.carSpawn.pos;
+        const home = (activeVehicle.id === 'car' ? world.anchors.carSpawn : world.anchors.bikeSpawn).pos;
         if (Math.hypot(activeVehicle.position.x - home[0], activeVehicle.position.z - home[2]) > 25) {
-          goal = { x: home[0], y: floor, z: home[2], color: '#7ee081', height: 3.2 };
+          goal = { x: home[0], y: home[1], z: home[2], color: '#7ee081', height: 3.2 };
           objective = 'Head home: follow the green marker or the HOME pin on the map';
         }
       }
@@ -455,6 +553,8 @@ function bootstrap(): void {
         playerYaw: mapYaw,
         carPos: { x: car.position.x, y: car.position.y, z: car.position.z },
         bikePos: { x: bike.position.x, y: bike.position.y, z: bike.position.z },
+        keyLocation: 'desk',
+        activity: rest && (rest.spec.kind !== 'bed' || rest.asleep) ? REST[rest.spec.kind].activity : null,
       },
       hasStarted
     );

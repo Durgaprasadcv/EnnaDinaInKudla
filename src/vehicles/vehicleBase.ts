@@ -98,6 +98,8 @@ export abstract class VehicleBase {
       maxX: this.position.x + r,
       minZ: this.position.z - r,
       maxZ: this.position.z + r,
+      minY: this.position.y,
+      maxY: this.position.y + 1.9,
     };
   }
 

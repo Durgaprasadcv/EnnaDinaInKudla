@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import type { Interactable, KeyId } from '../core/types';
+import type { Anchor, Interactable, KeyId } from '../core/types';
 import { GameStore } from '../core/events';
-import { CONFIG } from '../core/config';
+
+export const KEY_LABEL: Record<KeyId, string> = { car: 'Jimny keys', bike: 'scooter keys' };
 
 interface KeyMeshBundle {
   id: KeyId;
   root: THREE.Group;
-  halo: THREE.Mesh;
-  baseY: number;
+  fob: THREE.Group;
+  halo: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
 }
 
 function createKeyFobMesh(color: string): THREE.Group {
@@ -27,7 +28,7 @@ function createKeyFobMesh(color: string): THREE.Group {
     new THREE.MeshStandardMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.6,
       roughness: 0.3,
       metalness: 0.25,
     })
@@ -60,35 +61,40 @@ export class KeysManager {
   private keys: Record<KeyId, KeyMeshBundle>;
   private store: GameStore;
 
-  constructor(hookPosition: THREE.Vector3, store: GameStore) {
+  constructor(spots: Record<KeyId, Anchor>, store: GameStore) {
     this.store = store;
-    this.group.name = 'keys_on_hook';
+    this.group.name = 'keys_on_desk';
 
-    const makeBundle = (id: KeyId, offsetX: number, color: string): KeyMeshBundle => {
+    const makeBundle = (id: KeyId, color: string): KeyMeshBundle => {
       const root = new THREE.Group();
-      const baseY = hookPosition.y - 0.05;
-      root.position.set(hookPosition.x + offsetX, baseY, hookPosition.z - 0.055);
-      root.add(createKeyFobMesh(color));
+      root.position.set(...spots[id].pos);
+      root.rotation.y = spots[id].yaw;
+      const fob = createKeyFobMesh(color);
+      fob.rotation.x = -Math.PI / 2; // lying flat, blade toward the chair
+      fob.position.set(0, 0.02, -0.04);
+      fob.scale.setScalar(1.25);
+      root.add(fob);
 
       const halo = new THREE.Mesh(
-        new THREE.RingGeometry(0.095, 0.125, 24),
+        new THREE.RingGeometry(0.17, 0.205, 32),
         new THREE.MeshBasicMaterial({
           color,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.55,
+          opacity: 0.8,
         })
       );
-      halo.position.set(0, -0.04, -0.02);
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.y = 0.012;
       root.add(halo);
 
       this.group.add(root);
-      return { id, root, halo, baseY };
+      return { id, root, fob, halo };
     };
 
     this.keys = {
-      car: makeBundle('car', -CONFIG.world.keyHookOffsetX, '#ef473a'),
-      bike: makeBundle('bike', CONFIG.world.keyHookOffsetX, '#3b9eff'),
+      car: makeBundle('car', '#ef473a'),
+      bike: makeBundle('bike', '#3b9eff'),
     };
 
     store.events.on('keyChanged', () => this.syncVisibility());
@@ -98,32 +104,32 @@ export class KeysManager {
   getInteractables(): Interactable[] {
     return (['car', 'bike'] as KeyId[]).map((id) => {
       const bundle = this.keys[id];
-      const label = id === 'car' ? 'Car Keys' : 'Scooter Keys';
+      const label = KEY_LABEL[id];
       return {
         id: `key_${id}`,
         kind: id === 'car' ? 'key_car' : 'key_bike',
         position: {
           x: bundle.root.position.x,
-          y: bundle.baseY,
+          y: bundle.root.position.y,
           z: bundle.root.position.z,
         },
         radius: 2.8,
         getPrompt: () => {
-          if (this.store.heldKey === id) return `Holding ${label} (E to hang back)`;
+          if (this.store.heldKey === id) return `E — Put ${label} back`;
           if (this.store.heldKey !== null) return `E — Swap for ${label}`;
           return `E — Pick up ${label}`;
         },
         interact: () => {
           if (this.store.heldKey === id) {
             this.store.setHeldKey(null);
-            this.store.showNotice(`Hung ${label} back on the hook`);
+            this.store.showNotice(`Put the ${label} back on your desk`);
           } else {
             const swapped = this.store.heldKey !== null;
             this.store.setHeldKey(id);
             this.store.showNotice(
               swapped
-                ? `Swapped to ${label} (other key returned to hook)`
-                : `Picked up ${label}! Head outside to the driveway.`
+                ? `Swapped to the ${label}. The other key is back on your desk.`
+                : `Picked up the ${label}. Head down to the courtyard.`
             );
           }
         },
@@ -132,8 +138,10 @@ export class KeysManager {
   }
 
   syncVisibility(): void {
-    this.keys.car.root.visible = this.store.heldKey !== 'car';
-    this.keys.bike.root.visible = this.store.heldKey !== 'bike';
+    for (const { id, fob, halo } of Object.values(this.keys)) {
+      fob.visible = this.store.heldKey !== id;
+      halo.material.opacity = fob.visible ? 0.8 : 0.25; // a dim ring marks where the held key goes back
+    }
   }
 
   reset(): void {
@@ -144,10 +152,7 @@ export class KeysManager {
   update(time: number): void {
     for (const id of ['car', 'bike'] as KeyId[]) {
       const bundle = this.keys[id];
-      if (!bundle.root.visible) continue;
       const phase = id === 'car' ? 0 : Math.PI * 0.8;
-      bundle.root.position.y = bundle.baseY + Math.sin(time * 2.4 + phase) * 0.015;
-      bundle.root.rotation.y = Math.sin(time * 1.6 + phase) * 0.14;
       const scale = 1 + Math.sin(time * 3.0 + phase) * 0.08;
       bundle.halo.scale.set(scale, scale, 1);
     }

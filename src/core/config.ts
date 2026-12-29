@@ -4,7 +4,8 @@ export const CONFIG = {
     groundY: 0,
     boundsHalfSize: 92,
     oceanEdgeX: -78,
-    keyHookOffsetX: 0.24,
+    stepUp: 0.6,     // tallest rise a walker steps onto; also separates overlapping levels
+    bodyHeight: 1.7, // vertical extent used when testing colliders
   },
   player: {
     eyeHeightStanding: 1.65,
@@ -23,7 +24,6 @@ export const CONFIG = {
     followDefaultPitch: 0.28,
     followMinPitch: -0.22,
     followMaxPitch: 0.72,
-    houseCeilingY: 2.95,
   },
   exit: {
     maxSpeedMs: 0.83, // ~3 km/h

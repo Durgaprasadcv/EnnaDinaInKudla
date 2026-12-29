@@ -38,8 +38,10 @@ export class InteractionSystem {
     for (const item of this.interactables) {
       const dx = item.position.x - playerPos.x;
       const dz = item.position.z - playerPos.z;
+      if (Math.abs(item.position.y - playerPos.y) > 1.5) continue; // on another level
       const distHoriz = Math.hypot(dx, dz);
-      const maxRange = Math.max(CONFIG.player.interactDistance, item.radius);
+      // Kitchen targets are arm's reach, so they stay quiet from the next room
+      const maxRange = item.kind === 'kitchen' ? item.radius : Math.max(CONFIG.player.interactDistance, item.radius);
       if (distHoriz > maxRange) continue;
 
       const inv = distHoriz > 0.001 ? 1 / distHoriz : 0;
@@ -58,8 +60,12 @@ export class InteractionSystem {
         continue;
       }
 
+      // Seats and kitchen things need a deliberate look: the chair is right beside the desk keys.
+      if (!item.kind.startsWith('vehicle_') && align < 0.6) continue;
+
       // Larger subjects use proximity and camera heading.
-      const score = -distHoriz * 1.15 + align * 0.65;
+      // Places to rest give way to vehicles and the desk chair.
+      const score = -distHoriz * 1.15 + align * 0.65 - (item.kind === 'seat' ? 10 : 0);
       if (score > bestScore) {
         bestScore = score;
         best = item;
