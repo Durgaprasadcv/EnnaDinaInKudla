@@ -37,6 +37,7 @@ export class PlayerController {
   private boarding: {
     from: THREE.Vector3; door: THREE.Vector3; seat: THREE.Vector3;
     walkTime: number; t: number; yaw: number; pose: AvatarPose; onDone: () => void;
+    out?: THREE.Vector3; // stepping out: where to walk to after rising from the seat
   } | null = null;
 
   private at: Seat; // current or last seat
@@ -204,12 +205,40 @@ export class PlayerController {
     };
   }
 
+  /** The step-in played backwards: rise from the seat, step out by the door, walk clear to `to`. */
+  beginAlighting(path: { door: Vec3; seat: Vec3; yaw: number; pose: AvatarPose }, to: Vec3): void {
+    const door = new THREE.Vector3(path.door.x, path.door.y, path.door.z);
+    const out = new THREE.Vector3(to.x, to.y, to.z);
+    this.position.set(path.seat.x, path.seat.y, path.seat.z);
+    this.avatarYaw = path.yaw;
+    this.avatar.visible = true;
+    this.boarding = {
+      from: door, door, seat: this.position.clone(), out,
+      walkTime: Math.min(0.6, Math.max(0.15, door.distanceTo(out) / 2.6)), t: 0, yaw: path.yaw, pose: path.pose, onDone: () => {},
+    };
+    poseAvatar(this.rig, path.pose, 0, this.animationTime, 1); // start seated
+  }
+
   private updateBoarding(dt: number, world: WorldSnapshot, camera: THREE.PerspectiveCamera): void {
     const b = this.boarding!;
     const STEP_IN = 0.6;
     b.t += dt;
     let pose: AvatarPose = 'walk';
-    if (b.t < b.walkTime) {
+    if (b.out) {
+      if (b.t < STEP_IN) {
+        // Rise out of the seat and step down beside the door
+        const k = b.t / STEP_IN, e = k * k * (3 - 2 * k);
+        this.position.lerpVectors(b.seat, b.door, e);
+        pose = k < 0.45 ? b.pose : 'stand';
+      } else {
+        // Then walk clear to where the game puts you
+        const k = Math.min(1, (b.t - STEP_IN) / b.walkTime);
+        this.position.lerpVectors(b.door, b.out, k);
+        const dx = b.out.x - b.door.x, dz = b.out.z - b.door.z;
+        if (Math.hypot(dx, dz) > 0.05) this.avatarYaw = lerpAngle(this.avatarYaw, Math.atan2(-dx, -dz), Math.min(1, dt * 12));
+        this.walkPhase += dt * Math.PI * 2 * (CONFIG.player.walkSpeed / 2.2);
+      }
+    } else if (b.t < b.walkTime) {
       // Walk up to the door, facing where we're going
       this.position.lerpVectors(b.from, b.door, b.t / b.walkTime);
       const dx = b.door.x - b.from.x, dz = b.door.z - b.from.z;
@@ -230,6 +259,7 @@ export class PlayerController {
     camera.position.copy(this.computeFollowCameraPos(world, dt));
     camera.lookAt(this.focus);
     if (b.t >= b.walkTime + STEP_IN) {
+      if (b.out) this.position.copy(b.out);
       this.boarding = null;
       b.onDone();
     }

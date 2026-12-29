@@ -745,10 +745,13 @@ function bootstrap(map: MapWorld | null): void {
             if (!exitSpot) {
               store.showNotice('No room to get out here. Move away from walls and try again.');
             } else {
-              activeVehicle.swingDoor(exitSpot.x, exitSpot.z);
+              // Step out: the door swings open, you rise from the seat and walk clear
+              activeVehicle.swingDoor(exitSpot.x, exitSpot.z, 1.5);
+              const path = activeVehicle.boardingPath(exitSpot.x, exitSpot.z);
               activeVehicle.exit();
               driving = null;
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
+              if (path) player.beginAlighting(path, exitSpot);
               store.setMode('WALKING');
               parked = true;
               store.showNotice(
