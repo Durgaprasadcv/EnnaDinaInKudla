@@ -76,8 +76,9 @@ export class BikeController extends VehicleBase {
     rail.rotation.x = -Math.PI / 2;
     rail.position.set(0, 0.8, 0.72);
     this.bodyTilt.add(rail);
-    const amber = new THREE.MeshStandardMaterial({ color: '#f0a020', emissive: '#f0a020', emissiveIntensity: 0.3 });
-    for (const sx of [-0.17, 0.17]) box(0.06, 0.03, 0.03, amber, sx, 0.66, 0.89); // rear indicators
+    const indicator = { left: this.lamp('left', '#f0a020'), right: this.lamp('right', '#f0a020') };
+    for (const sx of [-0.17, 0.17]) box(0.06, 0.03, 0.03, sx < 0 ? indicator.left : indicator.right, sx, 0.66, 0.89); // rear indicators
+    for (const sx of [-0.2, 0.2]) box(0.05, 0.03, 0.04, sx < 0 ? indicator.left : indicator.right, sx, 0.96, -0.56); // front indicators
 
     // Side stand on the left: down when parked, flipped up while riding
     this.stand.position.set(-0.15, 0.3, 0.12);

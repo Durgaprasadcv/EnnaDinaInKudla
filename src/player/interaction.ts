@@ -41,7 +41,8 @@ export class InteractionSystem {
       if (Math.abs(item.position.y - playerPos.y) > 1.5) continue; // on another level
       const distHoriz = Math.hypot(dx, dz);
       // Kitchen targets are arm's reach, so they stay quiet from the next room
-      const maxRange = item.kind === 'kitchen' ? item.radius : Math.max(CONFIG.player.interactDistance, item.radius);
+      // Kitchen things and vehicle doors are arm's reach, so they stay quiet from the next room or the next door
+      const maxRange = item.kind === 'kitchen' || item.kind === 'vehicle_door' ? item.radius : Math.max(CONFIG.player.interactDistance, item.radius);
       if (distHoriz > maxRange) continue;
 
       const inv = distHoriz > 0.001 ? 1 / distHoriz : 0;

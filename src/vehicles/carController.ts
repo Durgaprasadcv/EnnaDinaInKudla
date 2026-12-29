@@ -77,31 +77,32 @@ export class CarController extends VehicleBase {
     // Cabin: yellow pillars, black roof, glass all round
     for (const px of [-0.76, 0.76]) {
       for (const pz of [-1.08, -0.1, 0.78, 1.66]) box(0.08, 0.64, 0.09, paint, px, 1.4, pz);
-      box(0.03, 0.5, 1.7, glass, px, 1.38, 0.8);      // rear door and quarter windows
-      box(0.012, 0.56, 0.012, black, px * 1.062, 0.8, 0.77); // rear door shut line
-      box(0.03, 0.03, 0.16, black, px * 1.07, 0.95, 0.62); // rear door handle
+      box(0.03, 0.5, 0.82, glass, px, 1.38, 1.22);    // quarter windows behind the rear doors
     }
     box(1.58, 0.08, 2.86, black, 0, 1.74, 0.29);      // roof
     box(1.44, 0.5, 0.03, glass, 0, 1.38, 1.69);       // rear window
     box(1.46, 0.6, 0.05, glass, 0, 1.4, -1.12, -0.1); // upright windscreen
 
-    // Front doors, hinged at the front edge: each swings open as you get in or out
+    // Four side doors hinged at their front edges: the front ones swing as you get in or out,
+    // the rear ones open and close by hand
     for (const side of [1, -1] as const) {
-      box(0.006, 0.56, 0.92, black, side * 0.802, 0.8, -0.6); // dark door opening, seen when it swings open
-      const door = new THREE.Group();
-      door.position.set(side * 0.805, 0, -1.06);
-      const part = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-        mesh.position.set(x, y, z);
-        mesh.castShadow = true;
-        door.add(mesh);
-      };
-      part(0.05, 0.6, 0.94, paint, side * 0.025, 0.8, 0.47);  // door skin
-      part(0.03, 0.5, 0.86, glass, side * 0.005, 1.38, 0.47); // door window
-      part(0.04, 0.04, 0.94, black, side * 0.005, 1.65, 0.47); // window frame
-      part(0.03, 0.03, 0.16, black, side * 0.06, 0.95, 0.78);  // handle
-      this.bodyTilt.add(door);
-      this.addDoor(door, side);
+      for (const [hingeZ, length, rear] of [[-1.06, 0.94, false], [-0.08, 0.84, true]] as const) {
+        box(0.006, 0.56, length - 0.02, black, side * 0.802, 0.8, hingeZ + length / 2); // dark door opening behind it
+        const door = new THREE.Group();
+        door.position.set(side * 0.805, 0, hingeZ);
+        const part = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+          mesh.position.set(x, y, z);
+          mesh.castShadow = true;
+          door.add(mesh);
+        };
+        part(0.05, 0.6, length, paint, side * 0.025, 0.8, length / 2);              // door skin
+        part(0.03, 0.5, length - 0.08, glass, side * 0.005, 1.38, length / 2);     // door window
+        part(0.04, 0.04, length, black, side * 0.005, 1.65, length / 2);            // window frame
+        part(0.03, 0.03, 0.16, black, side * 0.06, 0.95, length - 0.16);            // handle
+        this.bodyTilt.add(door);
+        this.addDoor(door, side, rear, length);
+      }
     }
     box(1.56, 0.06, 0.9, paint, 0, 1.09, -1.5);       // flat bonnet
 
@@ -109,8 +110,13 @@ export class CarController extends VehicleBase {
     box(1.0, 0.3, 0.05, black, 0, 0.88, -1.96);
     for (let i = -2; i <= 2; i++) box(0.04, 0.24, 0.02, paint, i * 0.17, 0.88, -1.99);
     const lampMat = this.lamp('head', '#fff6d8');
-    const amber = new THREE.MeshStandardMaterial({ color: '#f0a020', emissive: '#f0a020', emissiveIntensity: 0.3 });
-    for (const sx of [-0.62, 0.62]) box(0.12, 0.06, 0.04, amber, sx, 0.68, -2.0); // indicators
+    // Indicators front and rear; they blink on the side you steer toward
+    const indicator = { left: this.lamp('left', '#f0a020'), right: this.lamp('right', '#f0a020') };
+    for (const sx of [-0.62, 0.62]) {
+      const m = sx < 0 ? indicator.left : indicator.right;
+      box(0.12, 0.06, 0.04, m, sx, 0.68, -2.0);
+      box(0.12, 0.05, 0.04, m, sx * 1.13, 0.64, 2.09);
+    }
     const plate = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.6 }); // blank: no number
     box(0.52, 0.12, 0.02, plate, 0, 0.52, -2.09);
     box(0.52, 0.12, 0.02, plate, 0, 0.72, 2.11);
