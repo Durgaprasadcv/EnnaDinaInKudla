@@ -313,7 +313,7 @@ const street = {
   friend: friend && { stand: friend.stand, car: friend.car, yaw: friend.yaw },
   palms,
 };
-writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, tileSize: TILE, grid: GRID, radiusM, tiles: ids, overview, street }));
+writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, tiles: ids, overview, street }));
 const count = (k) => [...tiles.values()].reduce((s, t) => s + t[k].length, 0);
 console.log(`Baked ${ids.length} tiles: ${count('roads')} road runs, ${count('buildings')} buildings, ${count('areas')} areas.`);
 console.log(route ? `Route to the friend: ${even.length * 6} m. Shops: ${shops !== null}. Stops: ${stops !== null}. Palms: ${palms.length}.` : 'No route to a friend (add "friend" to map.local.json).');

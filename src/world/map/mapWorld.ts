@@ -6,6 +6,7 @@ import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
 /** Baked by tools/bake-map.mjs into the gitignored public/map-local/. Metres from home, +X east, -Z north. */
 export interface MapManifest {
   version: 2;
+  yawDeg?: number; // how far the map is turned to fit the house; 0 has the gate facing south
   tileSize: number;
   grid: number;
   radiusM: number;

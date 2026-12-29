@@ -520,3 +520,7 @@ body {
   font-size: 11px;
   color: #a9b8bd;
 }
+
+.north-arrow {
+  display: inline-block;
+}

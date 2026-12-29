@@ -38,6 +38,7 @@ export class Hud {
   private pauseSubtitleEl: HTMLElement;
   private pauseCtaEl: HTMLElement;
   private minimapCtx: CanvasRenderingContext2D;
+  private northEl: HTMLElement;
   private minimapSpan = 165;
 
   constructor(
@@ -73,7 +74,7 @@ export class Hud {
 
       <div class="hud-top-right">
         <div class="minimap-wrap">
-          <div class="minimap-heading"><span>Neighborhood</span><span aria-hidden="true">N ↑</span></div>
+          <div class="minimap-heading"><span>Neighborhood</span><span aria-hidden="true">N <span class="north-arrow" id="hud-north">↑</span></span></div>
           <canvas id="minimap-canvas" width="140" height="140" aria-label="Minimap with Home and Friend landmarks"></canvas>
         </div>
       </div>
@@ -155,6 +156,7 @@ export class Hud {
     this.pauseCtaEl = root.querySelector('#hud-pause-cta')!;
     const mini = root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = mini.getContext('2d')!;
+    this.northEl = root.querySelector('#hud-north')!;
 
     // Keep native keyboard controls on the button and expandable help.
     this.pauseOverlayEl.addEventListener('keydown', (event) => {
@@ -168,8 +170,9 @@ export class Hud {
 
   private realMap: { roads: ReadonlyArray<{ w: number; p: number[] }>; route: readonly number[]; friend: readonly number[] } | null = null;
   /** Draw the owner's real streets on the minimap instead of the practice loop. */
-  setRealMap(roads: ReadonlyArray<{ w: number; p: number[] }>, route: readonly number[], friend: readonly number[]): void {
+  setRealMap(roads: ReadonlyArray<{ w: number; p: number[] }>, route: readonly number[], friend: readonly number[], yawDeg = 0): void {
     this.realMap = { roads, route, friend };
+    this.northEl.style.transform = `rotate(${yawDeg}deg)`;
     const credit = document.createElement('div');
     credit.className = 'map-credit';
     credit.textContent = 'Map data © OpenStreetMap contributors';

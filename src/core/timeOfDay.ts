@@ -39,6 +39,18 @@ export const MINUTES_PER_DAY = 12; // real minutes for one in-game day
 
 const ca = new THREE.Color();
 const cb = new THREE.Color();
+/**
+ * Where the sun (or, at night, the moon) stands over the real map: up in the east, over the south, down in the west.
+ * `yawDeg` is how far the map is turned.
+ */
+export function realSunOffset(hours: number, yawDeg: number): [number, number, number] {
+  const day = hours >= 6 && hours < 18.5;
+  const arc = Math.PI * (day ? (hours - 6) / 12.5 : ((hours - 18.5 + 24) % 24) / 11.5);
+  const east = Math.cos(arc) * 45, up = 8 + Math.sin(arc) * 38, south = 18;
+  const yaw = (yawDeg * Math.PI) / 180;
+  return [east * Math.cos(yaw) - south * Math.sin(yaw), up, east * Math.sin(yaw) + south * Math.cos(yaw)];
+}
+
 let windows: THREE.MeshStandardMaterial[] | null = null;
 
 /** Blend between the two presets around `hours` (0-24) and return the night glow (0..1). */

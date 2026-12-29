@@ -3,7 +3,7 @@ import './ui/styles.css';
 import { GameStore } from './core/events';
 import { CONFIG } from './core/config';
 import { GameAudio } from './core/audio';
-import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText } from './core/timeOfDay';
+import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText, realSunOffset } from './core/timeOfDay';
 import { InputManager } from './core/input';
 import type { AABBCollider, InputState, SeatSpec, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
@@ -122,7 +122,7 @@ function bootstrap(map: MapWorld | null): void {
   const lights = { scene, sun, hemi, renderer };
   glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
-  if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos);
+  if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos, map.manifest.yawDeg);
   const guide = new GuideMarker();
   scene.add(guide.group);
   // Vehicles stay in the courtyard. Filtering keeps the live collider objects (autos move theirs each frame).
@@ -609,7 +609,7 @@ function bootstrap(map: MapWorld | null): void {
         map.update(here.x, here.z);
         // Keep the sharp shadow area around the player; whole metres stop the shadows from shimmering
         sun.target.position.set(Math.round(here.x), Math.round(here.y), Math.round(here.z));
-        sun.position.add(sun.target.position);
+        sun.position.set(...realSunOffset(hours, map.manifest.yawDeg ?? 0)).add(sun.target.position);
         // Soft wall: the ground ends at the map edge, so warn as you get close
         const nearEdge = map.distanceToEdge(here.x, here.z) < 40;
         if (nearEdge && !edgeWarned) store.showNotice('The map ends here. Turn back.');
