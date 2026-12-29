@@ -3,7 +3,7 @@ import './ui/styles.css';
 import { GameStore } from './core/events';
 import { CONFIG } from './core/config';
 import { GameAudio } from './core/audio';
-import { TIME_OF_DAY, TIME_ORDER, applyTimeOfDay } from './core/timeOfDay';
+import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText } from './core/timeOfDay';
 import { InputManager } from './core/input';
 import type { AABBCollider, InputState, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
@@ -73,7 +73,8 @@ function bootstrap(): void {
   const store = new GameStore();
   let hasStarted = false;
   const audio = new GameAudio();
-  let timeIndex = TIME_ORDER.indexOf('noon');
+  let hours = PRESET_HOUR.morning + 1; // 8 AM start; a full day takes MINUTES_PER_DAY real minutes
+  let glow = 0;
 
   const pauseGame = (): void => {
     store.setPaused(true);
@@ -102,7 +103,7 @@ function bootstrap(): void {
   scene.add(neighborhood.group);
   scene.add(house.group);
   const lights = { scene, sun, hemi, renderer };
-  applyTimeOfDay(TIME_ORDER[timeIndex], lights);
+  glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
 
   // Player & Interaction
@@ -126,6 +127,19 @@ function bootstrap(): void {
   const vehicles: Record<VehicleId, VehicleBase> = { car, bike };
   scene.add(car.group);
   scene.add(bike.group);
+
+  // Headlight beams, as bright as the time of day's night glow
+  const headlights = [car, bike].map((v) => {
+    const beam = new THREE.SpotLight('#fff3d0', 0, 38, 0.55, 0.5, 1.2);
+    beam.position.set(0, 1.0, -1.9);
+    beam.target.position.set(0, 0, -12);
+    v.group.add(beam, beam.target);
+    return beam;
+  });
+  const setHeadlights = (): void => {
+    for (const beam of headlights) beam.intensity = glow * 60;
+  };
+  setHeadlights();
 
   // Register chair interactable (sit back down)
   interaction.register({
@@ -157,18 +171,18 @@ function bootstrap(): void {
       radius: id === 'car' ? 3.4 : 2.9,
       getPrompt: () => {
         if (store.heldKey === id) {
-          return id === 'car' ? 'E — Drive Car' : 'E — Ride Bike';
+          return id === 'car' ? 'E — Drive Car' : 'E — Ride Scooter';
         }
         return id === 'car'
           ? 'Need Car Keys (Red) from entryway hook'
-          : 'Need Bike Keys (Blue) from entryway hook';
+          : 'Need Scooter Keys (Blue) from entryway hook';
       },
       interact: () => {
         if (store.heldKey !== id) {
           store.showNotice(
             id === 'car'
               ? 'Grab the red Car Keys from the hook inside the front door!'
-              : 'Grab the blue Bike Keys from the hook inside the front door!'
+              : 'Grab the blue Scooter Keys from the hook inside the front door!'
           );
           return;
         }
@@ -179,7 +193,7 @@ function bootstrap(): void {
         store.showNotice(
           id === 'car'
             ? 'Driving Car — WASD to drive, C for camera, E/F to exit'
-            : 'Riding Bike — WASD to ride, C for camera, E/F to exit'
+            : 'Riding Scooter — WASD to ride, C for camera, E/F to exit'
         );
       },
     });
@@ -275,10 +289,15 @@ function bootstrap(): void {
       store.tick(dt);
 
       if (inputState.timeCyclePressed) {
-        timeIndex = (timeIndex + 1) % TIME_ORDER.length;
-        applyTimeOfDay(TIME_ORDER[timeIndex], lights);
-        store.showNotice(`${TIME_OF_DAY[TIME_ORDER[timeIndex]].label} (T for next)`);
+        // Skip ahead to the next preset hour
+        const next = TIME_ORDER.find((id) => PRESET_HOUR[id] > hours + 0.01) ?? TIME_ORDER[0];
+        hours = PRESET_HOUR[next];
+        store.showNotice(`${TIME_OF_DAY[next].label} (T to skip ahead)`);
       }
+      hours = (hours + (dt * 24) / (MINUTES_PER_DAY * 60)) % 24;
+      glow = applyTimeAt(hours, lights);
+      setHeadlights();
+      hud.setClock(clockText(hours), glow > 0.7);
 
       const mounted = modeSnapshot === 'DRIVING_CAR' ? car : modeSnapshot === 'RIDING_BIKE' ? bike : null;
       if (mounted && inputState.hornPressed) audio.horn(mounted.id);
@@ -288,7 +307,7 @@ function bootstrap(): void {
         mounted ? mounted.id : null,
         mounted ? Math.min(1, Math.abs(mounted.speed) / CONFIG[mounted.id].maxSpeed) : 0,
         seaNear,
-        TIME_ORDER[timeIndex] === 'night'
+        glow > 0.5
       );
       house.update(elapsed);
       neighborhood.update(elapsed);
@@ -311,7 +330,7 @@ function bootstrap(): void {
           if (inputState.standPressed) {
             player.beginStandUp(world, () => {
               store.setMode('WALKING');
-              store.showNotice('Grab Car (red) or Bike (blue) keys by the front door!');
+              store.showNotice('Grab Car (red) or Scooter (blue) keys by the front door!');
             });
           }
         }

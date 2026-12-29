@@ -257,7 +257,8 @@ export class PlayerController {
     this.avatar.rotation.y = this.avatarYaw;
 
     this.animationTime += dt;
-    if (moving) this.walkPhase += dt * (sprinting ? 13.5 : 9.2);
+    // Cadence follows ground speed so feet don't skate (stride ~2.2 m walking, ~2.8 m running)
+    if (moving) this.walkPhase += dt * Math.PI * 2 * (sprinting ? CONFIG.player.sprintSpeed / 2.8 : CONFIG.player.walkSpeed / 2.2);
     poseAvatar(
       this.rig,
       moving ? (sprinting ? 'run' : 'walk') : 'stand',

@@ -43,10 +43,10 @@ export const CONFIG = {
     chaseHeight: 2.6,
     chaseLookAhead: 3.0,
     chaseLookHeight: 1.0,
-    fpOffset: { x: -0.38, y: 1.18, z: 0.1 },
+    fpOffset: { x: 0.38, y: 1.5, z: 0.1 }, // right-hand drive, SUV seat height
   },
   bike: {
-    maxSpeed: 26,       // ~94 km/h
+    maxSpeed: 22,       // 80 km/h, electric scooter top speed
     maxReverseSpeed: 4.5,
     accel: 14,
     brakeDecel: 18,

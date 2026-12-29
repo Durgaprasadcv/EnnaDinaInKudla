@@ -98,7 +98,7 @@ export class KeysManager {
   getInteractables(): Interactable[] {
     return (['car', 'bike'] as KeyId[]).map((id) => {
       const bundle = this.keys[id];
-      const label = id === 'car' ? 'Car Keys' : 'Bike Keys';
+      const label = id === 'car' ? 'Car Keys' : 'Scooter Keys';
       return {
         id: `key_${id}`,
         kind: id === 'car' ? 'key_car' : 'key_bike',

@@ -8,7 +8,7 @@ const MODE_LABELS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'At Computer Desk',
   WALKING: 'On Foot',
   DRIVING_CAR: 'Driving Car',
-  RIDING_BIKE: 'Riding Bike',
+  RIDING_BIKE: 'Riding Scooter',
 };
 
 const CONTROL_HINTS: Record<GameMode, string> = {
@@ -54,6 +54,7 @@ export class Hud {
               <span class="key-dot" id="hud-key-dot"></span>
               <span id="hud-key-text">No Keys</span>
             </span>
+            <span class="badge" id="hud-clock"></span>
           </div>
         </div>
         <div class="look-hint hidden" id="hud-look-hint">Drag to look (mouse unlocked)</div>
@@ -100,7 +101,7 @@ export class Hud {
             <div class="how-to-title">How to play</div>
             <ol class="how-to-steps">
               <li>Stand up from your computer</li>
-              <li>Grab the <b class="car">car</b> or <b class="bike">bike</b> keys by the front door</li>
+              <li>Grab the <b class="car">car</b> or <b class="bike">scooter</b> keys by the front door</li>
               <li>Walk to that vehicle and ride around Kudla</li>
             </ol>
             <div class="key-grid">
@@ -146,6 +147,13 @@ export class Hud {
     });
   }
 
+  private clockEl?: HTMLElement;
+  setClock(text: string, night: boolean): void {
+    const label = `${night ? '☾' : '☀'} ${text}`;
+    const el = (this.clockEl ??= document.getElementById('hud-clock')!);
+    if (el.textContent !== label) el.textContent = label;
+  }
+
   update(snapshot: HudSnapshot, hasStarted: boolean): void {
     this.modeEl.textContent = MODE_LABELS[snapshot.mode];
     this.controlsEl.textContent = CONTROL_HINTS[snapshot.mode];
@@ -156,7 +164,7 @@ export class Hud {
       this.keyTextEl.textContent = 'Car Keys';
     } else if (snapshot.heldKey === 'bike') {
       this.keyDotEl.classList.add('bike');
-      this.keyTextEl.textContent = 'Bike Keys';
+      this.keyTextEl.textContent = 'Scooter Keys';
     } else {
       this.keyTextEl.textContent = 'No Keys';
     }

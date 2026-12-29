@@ -18,7 +18,7 @@ export const MY_LOOK = {
 };
 export type Look = typeof MY_LOOK;
 
-export type AvatarPose = 'stand' | 'walk' | 'run' | 'sit' | 'ride' | 'drive';
+export type AvatarPose = 'stand' | 'walk' | 'run' | 'sit' | 'ride' | 'scooter' | 'drive';
 
 export interface AvatarRig {
   root: THREE.Group;      // feet at y = 0, front faces -Z (yaw = 0 convention)
@@ -102,7 +102,7 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
   part(new THREE.BoxGeometry(0.022, 0.035, 0.03), skin, 0, -0.015, -0.12, head); // nose
 
   if (look.hairStyle !== 'bald') {
-    const cap = part(new THREE.SphereGeometry(0.122, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, 0, 0.025, 0.008, head);
+    const cap = part(new THREE.SphereGeometry(0.122, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), hairM, 0, 0.03, 0.012, head);
     cap.scale.set(1.02, 1.12, 1.06);
     if (look.hairStyle === 'long') part(new THREE.BoxGeometry(0.22, 0.2, 0.06), hairM, 0, -0.06, 0.1, head);
   }
@@ -177,6 +177,10 @@ export function poseAvatar(rig: AvatarRig, pose: AvatarPose, phase: number, t: n
       hipL = hipR = 1.5; kneeL = kneeR = -1.45;
       if (pose === 'drive') { shL = shR = 0.95; elL = elR = 0.55; armOut = 0.02; }
       else { shL = shR = 0.35; elL = elR = 0.9; }
+      break;
+    case 'scooter': // upright, knees forward, feet flat on the floorboard
+      hipL = hipR = 1.35; kneeL = kneeR = -1.25;
+      shL = shR = 0.85; elL = elR = 0.5; lean = 0.04; armOut = 0.14;
       break;
     case 'ride':
       hipL = hipR = 1.25; kneeL = kneeR = -1.75;

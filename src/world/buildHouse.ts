@@ -57,7 +57,7 @@ function createMonitorTexture(): THREE.CanvasTexture {
   ctx.fillRect(42, 248, 428, 38);
   ctx.fillStyle = '#ffd27d';
   ctx.font = 'bold 16px Segoe UI, sans-serif';
-  ctx.fillText('Red Key = Car  |  Blue Key = Bike', 60, 273);
+  ctx.fillText('Red Key = Car  |  Blue Key = Scooter', 60, 273);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

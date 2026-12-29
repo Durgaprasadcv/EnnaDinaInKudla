@@ -6,8 +6,9 @@ EnnaDinaInKudla is a 3D browser game about starting at your computer, choosing a
 
 This backlog is a review draft. Track each item as **verified**, **needs review**, **waiting for assets**, or **later** as evidence and owner decisions come in. The letters are reference IDs. Work in milestone order and use the owner’s feedback to prioritize within a milestone. Work already present in the tree stays in place while it is reviewed.
 
-- **UI agent** owns `src/ui/*`, including the HUD, prompts, minimap presentation, and pause screens. Coordinate new state or input needs with Core.
-- **Core Gameplay agent** owns gameplay wiring, shared contracts, the player, items, vehicles, world modules, and scaffold configuration. Coordinate shared interface changes with UI and QA before implementing them.
+- **UI & Storyboard agent** drafts the scenes with the project owner and owns `src/ui/*`, including the HUD, prompts, minimap presentation, and pause screens. Coordinate new state or input needs with Core.
+- **Core Gameplay agent** owns gameplay wiring, shared contracts, the player, items, vehicles, world simulation, and scaffold configuration. Coordinate shared interface changes with UI and QA before implementing them.
+- **World & Assets agent** owns the house and neighborhood layouts, physical scenery, and reference-based visual assets.
 - **QA agent** owns browser playthroughs, reproduction steps, regression checks, and release verification. Route gameplay and UI fixes to the respective owner. Keep automated checks separate from feature code when practical.
 - Coordinate overlapping edits before taking a task. Before handing off, run `npm run build` and `git diff --check`, then report the browser path tested and any remaining issues.
 - Run `npm run dev` for local review.
@@ -21,7 +22,7 @@ This backlog is a review draft. Track each item as **verified**, **needs review*
 | C | Refine third-person camera feel | Core Gameplay | M2. Check mouse direction, speed, pitch, and wall clearance at the desk, hallway, doorway, and driveway. |
 | D | Verify the seated opening | Core Gameplay | M2. Play starts at the monitor and E or Space transitions cleanly to walking. |
 | E | Verify keyboard and mouse behavior | Core Gameplay | M2. Walking follows camera heading. Pointer lock and click-and-drag both work. Pause, focus loss, and reset clear held inputs. |
-| F | Review the placeholder house route | Core Gameplay | M2. The path from the desk to the key rack, front door, and driveway is readable and unobstructed. |
+| F | Review the placeholder house route | World & Assets | M2. The path from the desk to the key rack, front door, and driveway is readable and unobstructed. |
 | G | Verify key selection and swapping | Core Gameplay | M2. Red car and blue bike keys have distinct prompts. Taking one returns the other to its hook. |
 | H | Review HUD and interaction prompts | UI | M2. Players can identify the held key, next action, speed, and available camera controls. |
 | I | Verify vehicle entry and exit | Core Gameplay | M2. Matching keys allow mounting. Speed and clearance rules prevent unsafe exits and show actionable prompts. |
@@ -34,16 +35,18 @@ This backlog is a review draft. Track each item as **verified**, **needs review*
 | P | Review performance and supported devices | Core Gameplay | M2. Record the target browsers and devices and check for browser errors, input lag, and noticeable frame drops. |
 | Q | Sign off on the placeholder demo | Project owner | M2. Review the fixes and approve the demo scope before the real-house milestone. |
 | R | Gather house references | Project owner | M3. Supply a desk-to-parking walkthrough and identify rooms, entrances, and details to include. |
-| S | Rebuild the house layout from references | Core Gameplay | M3. Model the approved route and rooms, with usable collisions and doors. |
+| S | Rebuild the house layout from references | World & Assets | M3. Model the approved route and rooms, with usable collisions and doors. |
 | T | Retest the house swap | Core Gameplay + QA | M3. Verify the desk, hook, doorway, driveway, and camera using the new layout. |
 | U | Gather vehicle and character references | Project owner | M4 planning. Agree on how closely the player, car, and bike should resemble their real counterparts and gather approved reference photos. |
 | V | Define the first real neighborhood loop | Project owner + Core Gameplay | M4. Choose an area, route, map boundary, and recognizable landmarks. |
-| W | Build the real neighborhood and Kudla details | Core Gameplay | M4. Integrate the planned road data and model approved landmarks and local visual details. |
+| W | Build the real neighborhood and Kudla details | World & Assets | M4. Integrate the planned road data and model approved landmarks and local visual details. |
 | X | Personalize the character and vehicles | Core Gameplay | M4 planning. Build the approved look and verify character and vehicle animations after the asset swap. |
 | Y | Add the friend’s house and borrowed car | Core Gameplay | M4. Implement the approved visit and borrowing flow, then verify that the borrowed car is drivable. |
 | Z | Review and share the next playable version | Project owner + QA | After the chosen milestone. Agree on who can play the build, where it will run, and what is ready to share. |
 
 ## Storyboard and real-world resemblance
+
+**First assignment:** Capture the real route from the seated desk view to the parking spot. UI & Storyboard turns the walkthrough into scene beats. World & Assets maps room connections, doorways, and parking from the same reference. Core Gameplay identifies the existing interactions that fit those beats. QA verifies the route against the approved storyboard.
 
 **Storyboard owner:** The project owner directs the scenes and approves their resemblance to real life. UI drafts the storyboard and player-facing cues. Core Gameplay implements the sequence and triggers. QA compares the playable version with the approved storyboard and reference footage.
 
@@ -54,7 +57,7 @@ Storyboard beats to review together:
 3. Drive or ride. Recreate the vehicle silhouettes, familiar turns, and recognizable neighborhood landmarks.
 4. Return home or visit a friend. Confirm the arrival, parking, and borrowed-car sequence. The friend visit and borrowing stay in M4.
 
-**Living world owner:** Core Gameplay owns traffic, pedestrians, time of day, and other runtime systems. A **World & Assets** agent should join when the real house and neighborhood references are ready. That agent owns environment layouts, landmarks, and modeled assets. Core integrates the world systems, UI communicates what the player can do, and QA checks that the environment behaves as expected.
+**Living world owner:** Core Gameplay owns traffic, pedestrians, time of day, and other runtime systems. The **World & Assets** agent owns environment layouts, landmarks, and modeled assets. Core integrates the world systems, UI communicates what the player can do, and QA checks that the environment behaves as expected.
 
 **Reference checklist:** Gather a desk-to-parking walkthrough, a rough floor plan or key measurements, approved player and vehicle references, and a short route sketch or street video. For a real street segment, mark the distinctive turns and buildings and describe the traffic, people, sounds, and time of day you want it to feel like. Use a single representative street to agree on the level of resemblance and activity before building out the rest of the neighborhood. The existing street-life work is available for review under item O.
 

@@ -9,6 +9,7 @@ import type {
 } from '../core/types';
 import { CONFIG } from '../core/config';
 import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
+import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig } from '../core/avatar';
 
 export interface VehicleParams {
   maxSpeed: number;
@@ -43,6 +44,9 @@ export abstract class VehicleBase {
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private initializedCam = false;
+  private rider: AvatarRig | null = null;
+  private riderPose: AvatarPose = 'drive';
+  private riderClock = 0;
   private readonly cameraRay = new THREE.Ray();
   private readonly cameraBox = new THREE.Box3();
   private readonly cameraHit = new THREE.Vector3();
@@ -52,6 +56,18 @@ export abstract class VehicleBase {
     this.params = params;
     this.group.add(this.bodyTilt);
     this.reset();
+  }
+
+  /** Seat the player's avatar on this vehicle; it shows only while occupied in chase view. */
+  protected addRider(pose: AvatarPose, x: number, hipY: number, z: number): AvatarRig {
+    const rig = buildAvatar();
+    rig.root.position.set(x, hipY - rig.hipHeight, z);
+    rig.root.visible = false;
+    poseAvatar(rig, pose, 0, 0, 1); // snap straight into the pose
+    this.bodyTilt.add(rig.root);
+    this.rider = rig;
+    this.riderPose = pose;
+    return rig;
   }
 
   reset(): void {
@@ -179,6 +195,12 @@ export abstract class VehicleBase {
 
     this.syncTransform();
     this.updateVisuals(dt, input);
+
+    if (this.rider) {
+      this.rider.root.visible = this.isOccupied && cameraView !== 'first_person';
+      this.riderClock += dt;
+      if (this.rider.root.visible) poseAvatar(this.rider, this.riderPose, 0, this.riderClock, dt);
+    }
 
     if (this.isOccupied && camera) {
       this.updateCamera(dt, camera, cameraView, cameraBlockers);
