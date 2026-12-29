@@ -43,7 +43,7 @@ export class CarController extends VehicleBase {
     const black = new THREE.MeshStandardMaterial({ color: '#1c1f22', roughness: 0.7 });
     const glass = new THREE.MeshStandardMaterial({
       color: '#20303e', roughness: 0.1, metalness: 0.6,
-      transparent: true, opacity: 0.45, // see the driver through the windows
+      transparent: true, opacity: 0.45, depthWrite: false, // see the driver through the windows
     });
     const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, rx = 0) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
