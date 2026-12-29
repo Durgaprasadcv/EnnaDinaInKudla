@@ -6,10 +6,10 @@ EnnaDinaInKudla is a 3D browser game about starting at your computer, choosing a
 
 This backlog is a review draft. Track each item as **verified**, **needs review**, **waiting for assets**, or **later** as evidence and owner decisions come in. The letters are reference IDs. Work in milestone order and use the owner’s feedback to prioritize within a milestone. Work already present in the tree stays in place while it is reviewed.
 
-- **UI & Storyboard agent** drafts the scenes with the project owner and owns `src/ui/*`, including the HUD, prompts, minimap presentation, and pause screens. Coordinate new state or input needs with Core.
-- **Core Gameplay agent** owns gameplay wiring, shared contracts, the player, items, vehicles, world simulation, and scaffold configuration. Coordinate shared interface changes with UI and QA before implementing them.
-- **World & Assets agent** owns the house and neighborhood layouts, physical scenery, and reference-based visual assets.
-- **QA agent** owns browser playthroughs, reproduction steps, regression checks, and release verification. Route gameplay and UI fixes to the respective owner. Keep automated checks separate from feature code when practical.
+- **Codex agent 1 · UI & Storyboard** drafts the scenes with the project owner and owns `src/ui/*`, including the HUD, prompts, minimap presentation, and pause screens. Coordinate new state or input needs with Core.
+- **Claude agent 2 · Core Gameplay** owns gameplay wiring, shared contracts, the player, items, vehicles, world simulation, and scaffold configuration. Coordinate shared interface changes with UI and QA before implementing them.
+- **Claude agent 1 · World & Assets** owns the house and neighborhood layouts, physical scenery, and reference-based visual assets.
+- **Codex agent 2 · QA** owns browser playthroughs, reproduction steps, regression checks, and release verification. Route gameplay and UI fixes to the respective owner. Keep automated checks separate from feature code when practical.
 - Coordinate overlapping edits before taking a task. Before handing off, run `npm run build` and `git diff --check`, then report the browser path tested and any remaining issues.
 - Run `npm run dev` for local review.
 
@@ -45,6 +45,8 @@ This backlog is a review draft. Track each item as **verified**, **needs review*
 | Z | Review and share the next playable version | Project owner + QA | After the chosen milestone. Agree on who can play the build, where it will run, and what is ready to share. |
 
 ## Storyboard and real-world resemblance
+
+Use the local storyboard and QA notes for the route, dimensions, and acceptance checks. Both keys stay on the desk for this pass. Claude owns the world blockout and gameplay integration. Codex owns the storyboard, UI, and QA for this route.
 
 **First assignment:** Capture the real route from the seated desk view to the parking spot. UI & Storyboard turns the walkthrough into scene beats. World & Assets maps room connections, doorways, and parking from the same reference. Core Gameplay identifies the existing interactions that fit those beats. QA verifies the route against the approved storyboard.
 
@@ -88,7 +90,7 @@ The owner played the demo and answered the questions below. These decisions set 
 
 **Look and resemblance (U, X):** **stylized but recognisable.** Keep the low-poly style and match the owner's real skin tone, hair, beard, glasses, height and usual clothes from a photo. Vehicles are already decided: the owner's **Ather Rizta scooter in red and white**, and a **Suzuki Jimny 5-door in kinetic yellow** with a black roof. Use the owner's real vehicles' shapes and colours, but no brand logos.
 
-**Real house (R–T):** the owner sent a **walkthrough video** from the desk to the parking spot, a desk photo and a selfie. They are kept in a **local-only `reference/` folder** on the owner's PC (`D:\git\EnnaDinaInKudla\reference\`), which git ignores because this repository is public. Agents working in that folder can open `reference/README.md` for the files and a room-by-room route. Never commit these files or copy faces, number plates or the home location into the repository. The flat is on the first floor and the route ends down an outside staircase, so M3 needs stairs and two levels. **Keys:** the car and scooter keys hang on the wall near the owner's bedroom door (the room with the desk), so in M3 the key hook moves from the front door to beside that bedroom door, a few steps from the desk.
+**Real house (R–T):** Work from the owner-provided walkthrough and stills in the local-only `reference/` folder. Keep the raw references, identifying imagery, and exact home location out of the public repository. Both vehicle keys are on the desk for this pass. Use the local storyboard and QA notes for the detailed route and acceptance checks.
 
 **Real neighbourhood (V, W):** map **the owner's street and nearby area**. The owner shared a map link; the location is in the local-only `reference/README.md`.
 

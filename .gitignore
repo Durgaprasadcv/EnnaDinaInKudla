@@ -5,3 +5,4 @@ dist/
 
 # Owner photos, videos and home location: local only, never commit
 reference/
+/reference.zip
