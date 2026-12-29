@@ -92,7 +92,7 @@ The owner played the demo and answered the questions below. These decisions set 
 
 **Real house (R–T):** Work from the owner-provided walkthrough and stills in the local-only `reference/` folder. Keep the raw references, identifying imagery, and exact home location out of the public repository. Both vehicle keys are on the desk for this pass. Use the local storyboard and QA notes for the detailed route and acceptance checks.
 
-**Real neighbourhood (V, W):** map **the owner's street and nearby area**. The owner shared a map link; the location is in the local-only `reference/README.md`.
+**Real neighbourhood (V, W):** map **the owner's street and nearby area** from OpenStreetMap, 10 km radius in phases, with buildings, real elevation, owner-named landmarks and a soft wall at the edge. See [MAP_PLAN.md](MAP_PLAN.md). The map data and centre point stay local and gitignored; the location is in the local-only `reference/README.md`.
 
 **Friend's car (Y):** walk up to the friend and press E, and **the friend hands over the car keys**. This is M4 and needs a friend character and a third key and vehicle.
 

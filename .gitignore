@@ -6,3 +6,7 @@ dist/
 # Owner photos, videos and home location: local only, never commit
 reference/
 /reference.zip
+
+# Real map (M4): centre point and fetched data stay local
+map.local.json
+public/map-local/
