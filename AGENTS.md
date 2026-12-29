@@ -88,9 +88,9 @@ The owner played the demo and answered the questions below. These decisions set 
 
 **Look and resemblance (U, X):** **stylized but recognisable.** Keep the low-poly style and match the owner's real skin tone, hair, beard, glasses, height and usual clothes from a photo. Vehicles are already decided: the owner's **Ather Rizta scooter in red and white**, and a **Suzuki Jimny 5-door in kinetic yellow** with a black roof. Use the owner's real vehicles' shapes and colours, but no brand logos.
 
-**Real house (R–T):** the owner will send a **walkthrough video** from the desk to the parking spot. Status: waiting for assets.
+**Real house (R–T):** the owner sent a **walkthrough video** from the desk to the parking spot, a desk photo and a selfie. They are kept in a **local-only `reference/` folder** on the owner's PC (`D:\git\EnnaDinaInKudla\reference\`), which git ignores because this repository is public. Agents working in that folder can open `reference/README.md` for the files and a room-by-room route. Never commit these files or copy faces, number plates or the home location into the repository. The flat is on the first floor and the route ends down an outside staircase, so M3 needs stairs and two levels. Still open: where the keys hang.
 
-**Real neighbourhood (V, W):** map **the owner's street and nearby area**. The owner will share the area name or a map link. Status: waiting for assets.
+**Real neighbourhood (V, W):** map **the owner's street and nearby area**. The owner shared a map link; the location is in the local-only `reference/README.md`.
 
 **Friend's car (Y):** walk up to the friend and press E, and **the friend hands over the car keys**. This is M4 and needs a friend character and a third key and vehicle.
 
