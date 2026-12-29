@@ -872,8 +872,9 @@ function bootstrap(map: MapWorld | null): void {
   requestAnimationFrame(tick);
 }
 
-// The owner can load a baked map in development. The public build always uses the fictional loop.
-if (import.meta.env.DEV) {
+// The owner can load a baked map in development, and in the full-map build (npm run build:full, for a few friends).
+// The public build (npm run build) always uses the fictional loop.
+if (import.meta.env.DEV || import.meta.env.VITE_FULL_MAP === '1') {
   void loadLocalMap().then(bootstrap);
 } else {
   bootstrap(null);
