@@ -109,7 +109,7 @@ body {
 
 .hud-top-center {
   position: absolute;
-  top: var(--hud-edge);
+  top: calc(var(--hud-edge) + 78px); /* below the status card, which grows with every key */
   left: 50%;
   transform: translateX(-50%);
   display: flex;

@@ -119,6 +119,7 @@ function bootstrap(map: MapWorld | null): void {
     renderer.shadowMap.autoUpdate = false;
   }
   let frame = 0;
+  const MOONLIT = new THREE.Color('#8fa3cc');
   let edgeWarned = false;
   scene.add(neighborhood.group);
   scene.add(friend.group);
@@ -638,6 +639,10 @@ function bootstrap(map: MapWorld | null): void {
         map.update(here.x, here.z);
         // Keep the sharp shadow area around the player; whole metres stop the shadows from shimmering
         sun.target.position.set(Math.round(here.x), Math.round(here.y), Math.round(here.z));
+        map.setGlow(glow);
+        hemi.color.lerp(MOONLIT, glow * 0.75);
+        hemi.groundColor.lerp(MOONLIT, glow * 0.35);
+        hemi.intensity *= 1.45 + glow * 1.1; // light bounces between houses and earth, so shaded walls are never black. Nights get more: there are no street lamps on the map
         sun.position.set(...realSunOffset(hours, map.manifest.yawDeg ?? 0)).add(sun.target.position);
         // Soft wall: the ground ends at the map edge, so warn as you get close
         const nearEdge = map.distanceToEdge(here.x, here.z) < 40;

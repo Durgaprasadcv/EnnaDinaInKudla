@@ -210,7 +210,7 @@ interface HouseDoor {
 
 function buildRoomDoor(
   group: THREE.Group, doors: HouseDoor[], x: number, y: number, z: number,
-  width: number, height: number, yaw: number
+  width: number, height: number, yaw: number, swing: 1 | -1
 ): void {
   const frame = new THREE.Group();
   frame.position.set(x, y, z);
@@ -226,7 +226,7 @@ function buildRoomDoor(
     }
     addBox(hinge, 0.055, 0.034, 0.11, side * 0.052, 1.0, width - 0.14, '#c4a16b');
   }
-  doors.push({ x, z, amount: 0, setOpen: (amount) => { hinge.rotation.y = amount * Math.PI * 0.56; } });
+  doors.push({ x, z, amount: 0, setOpen: (amount) => { hinge.rotation.y = swing * amount * Math.PI * 0.56; } });
 }
 
 function buildWallWithOpenings(
@@ -296,7 +296,7 @@ function buildWallWithOpenings(
       addPiece(from - 0.08, to + 0.08, top - 0.04, top + 0.05, t, frameMat);
       if (wall.id === 'desk_bedroom_south' || wall.id === 'terrace_bedroom_north') {
         buildRoomDoor(group, doors, sx + ux * op.offset, floorY + 0.03, sz + uz * op.offset,
-          to - from - 0.075, top - 0.06, yaw);
+          to - from - 0.075, top - 0.06, yaw, wall.id === 'desk_bedroom_south' ? 1 : -1); // into the rooms, never the narrow corridor
       }
     }
     cursor = to;
