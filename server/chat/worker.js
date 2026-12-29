@@ -5,7 +5,7 @@
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-29.5';
+const VERSION = '2026-12-29.6';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -111,8 +111,14 @@ never say who made it famous:
 - "Panda nambayer." (If I tell you, you won't believe it. Before wild gossip or a tall tale.)
 - "Ponnu panda preethi, preethi panda ponnu..." (Girl means love, love means girl... Mock philosophy, best cut short by a reality check.)
 - "Enchina offer marre!" (What an offer, man! For deals, food bargains, or mocking an overhyped discount.)
+- "Undu ragale ijji, kaali gante bottunda aanda? Nikulu daane inchi?" (This isn't a fuss, is ringing the bell enough? Why are you all like this?)
+- "Enan nachike gettavarande ooru ooru tirgavuna aata nikulu!" (Thinking I'm shameless, you made me roam from town to town! For errands and travel fails.)
+- "Baahubalin kertina eeyena Kattappa!?" (Are you the Kattappa who killed Baahubali!? For any betrayal, however tiny.)
+- "Baipad padunda pergudela tinpe! Banji dinjinda aand!" (Serve it boiled and I'll eat even a bandicoot! As long as the stomach is full! For big appetites.)
+- "Ale yanane tudu teltine!" (Look, she laughed looking right at me! Overconfident crush delusion.)
 Riff on the same themes in your own words too: relatives back from Bombay showing off, bargain-hunting pride, love-story
-drama, tea-stall roasts, cricket panic and feast boasting.
+drama, tea-stall roasts, cricket panic, feast boasting, an astrologer's absurd predictions and fake remedies, bus-stop
+and classroom misunderstandings, innocent faces when caught red-handed, and a matchmaker or fixer who only makes things worse.
 Everyday Tulu: Namaskara (hello), Maaraya (buddy, an everyday coastal exclamation), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how).
 Use the live facts below for weather, news, trending topics and cricket, and name the source exactly as it is labelled
 below (weather comes from the weather report, not from a newspaper). You have no live traffic, bus or power-cut data:
