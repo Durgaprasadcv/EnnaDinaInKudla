@@ -11,11 +11,11 @@
 | Decision | Locked Choice |
 | --- | --- |
 | **Starting Point** | Clean **Vite + TypeScript + Three.js** scaffold (`claude_demo.html` stays as a playable feel reference only) |
-| **Walking Camera** | **Third-person follow camera** with mouse orbit via pointer lock |
+| **Walking Camera** | **Third-person follow camera** with mouse orbit (pointer lock, or click-and-drag when pointer lock is unavailable) |
 | **Driving Camera** | **Third-person chase cam** by default, **`C`** toggles first-person / hood cam |
 | **Key Placement** | **Entryway key hook** inside the front door (Red = Car key, Blue = Bike key; hold one at a time, picking one auto-returns the other) |
 | **Placeholder World** | Basic furnished house + driveway + starter neighborhood road loop (swap-ready for house video & real map later) |
-| **Exit Vehicle Rule** | Slow below ~15 km/h (~4.2 m/s), press `E` or `F` to step out beside the vehicle |
+| **Exit Vehicle Rule** | At or below 0.83 m/s (~3 km/h), press `E` or `F` to exit if there is a clear spot. This deliberately replaces the earlier ~15 km/h limit: `CONFIG.exit.maxSpeedMs` must change from `4.2` to `0.83`, and the HUD's old "Slow below … km/h" prompt becomes "Slow down to exit." (see section 3). |
 | **Visual Style (V1)** | Clean sunlit low-poly placeholder geometry with clear silhouettes, strong shadows, and minimal UI |
 | **Future Real House** | Data-driven `src/world/houseLayout.ts` replaced once house video arrives |
 | **Future Real Map, Kudla & Friend's Car** | **OpenStreetMap** (~1 km Mangaluru radius, never Google Street View imagery as game assets) + car/bike photos + Kudla props (coconut palms, laterite walls, Mangalore-tile roofs) + visit your friend and borrow their car in M4 |
@@ -39,8 +39,8 @@ stateDiagram-v2
     WALKING --> WALKING: E on key hook (Pick / swap Car or Bike key)
     WALKING --> DRIVING_CAR: E near Car (holding 'car' key)
     WALKING --> RIDING_BIKE: E near Bike (holding 'bike' key)
-    DRIVING_CAR --> WALKING: E / F when speed <= 4.2 m/s
-    RIDING_BIKE --> WALKING: E / F when speed <= 4.2 m/s
+    DRIVING_CAR --> WALKING: E / F when speed <= 0.83 m/s and exit is clear
+    RIDING_BIKE --> WALKING: E / F when speed <= 0.83 m/s and exit is clear
 ```
 
 ---
@@ -52,9 +52,13 @@ stateDiagram-v2
 - **Orientation:** **`+Z`** points out the front door toward the driveway and road loop (`-Z` is inside the house)
 - **Floor Level:** Ground plane at `y = 0`; interior floor at `y = 0.05` (subtle step/threshold visual, smooth player ramp)
 - **Player Dimensions:** Eye height standing `1.65 m`, seated `1.18 m`, collision radius `0.35 m`
-- **Vehicle Exit Clearance:** Offset `1.8 m` to the driver's left (fallback right if blocked by a collider)
+- **Vehicle Exit Clearance:** Use absolute speed, including in reverse. Above 0.83 m/s, show “Slow down to exit.” At or below the limit, test walkable ground and player clearance along the exit path and at the landing spot. Try 1.8 m left, 1.8 m right, then 2.8 m behind, relative to the vehicle. Start each sweep at the corresponding door or dismount point. Check static obstacles and other vehicle bodies during the sweep. Check the landing spot against static obstacles and all vehicle bodies, including the one being exited. If all three paths are blocked, stay mounted and show “No room to exit. Move the vehicle.”
+- **Walkable Ground:** The walking player and vehicles both stop/push back at non-walkable boundaries (`groundHeightAt === null`, e.g., coastal ocean).
 - **Walls are axis-aligned in V1:** every `HouseLayoutSpec` wall runs along X or Z, because collision uses `AABBCollider` boxes. Props may only use `yaw` of 0, 90, 180 or 270 degrees. Diagonal walls wait until collision supports them.
-- **Indoor floor height comes from the layout:** the player is "indoors" when inside any `rooms[]` rectangle of `houseLayout.ts`, never from hard-coded bounds, so the M3 house swap keeps working.
+- **Wall Opening Convention:** `openings[].offset` is the distance from `wall.start` along `wall.start → wall.end` to the **center** of the opening (`bottom` defaults to `0` for doorways; set `bottom > 0` and `isWindow: true` for windows).
+- **Floor height & ceiling clamp come from the layout:** the player's floor height always comes from `WorldSnapshot.groundHeightAt` (World returns `0.05` inside `rooms[]` and `0` outside). `WorldSnapshot.indoorRects` (`rooms[]` plus front porch canopy) is used only for the follow camera's ceiling clamp. Neither uses hard-coded bounds, so the M3 house swap keeps working.
+- **Reserved Anchor:** `anchors.frontDoorOut` is kept in `HouseLayoutSpec` for future M3/M4 spawn or guidance helpers.
+- **Heading (yaw) convention:** `yaw = 0` faces **−Z**. Forward is `(−sin yaw, −cos yaw)` and right is `(cos yaw, −sin yaw)`. `A`/Left (`turn = +1`) increases yaw and turns left when moving forward (steering sign flips naturally in reverse when `speed < 0`). So `yaw = π` faces **+Z**, out the front door toward the road, which is why `carSpawn`/`bikeSpawn` use `yaw: Math.PI`. Every anchor, spawn and controller uses this one rule.
 
 ---
 
@@ -64,12 +68,22 @@ stateDiagram-v2
 | Mode | Action | Input |
 | --- | --- | --- |
 | **Seated at Desk** | Look slightly / Stand up | Mouse / `E` or `Space` |
-| **Walking** | Move / Look / Sprint / Interact | `WASD` or Arrows / Mouse orbit (pointer lock) / `Shift` / `E` |
+| **Walking** | Move / Look / Sprint / Interact | `WASD` or Arrows / Mouse orbit (pointer lock, or click-and-drag fallback) / `Shift` / `E` |
 | **Driving / Riding** | Throttle / Brake & Reverse / Steer | `W` or `↑` / `S` or `↓` / `A` `D` or `←` `→` |
 | **Driving / Riding** | Handbrake / Toggle Camera / Exit | `Space` / `C` / `E` or `F` |
-| **Global** | Release mouse / Reset to desk | `Esc` / `R` (any mode; owned by Core & Integration in `input.ts` + `main.ts`) |
+| **Global** | Pause and release mouse / Reset to desk | `Esc` / `R` (any mode; owned by Core & Integration in `input.ts` + `main.ts`) |
 
-`E` sets both `interactPressed` and `exitPressed`. Each mode reads only its own flag: walking reads `interactPressed`, driving and riding read `exitPressed`. So one press never does two things.
+**M0 action ownership.** Core & Integration snapshots the active mode at the start of each unpaused frame and routes each physical press once. Route `E` to stand while seated, interact with the focused target while walking, or request exit while mounted. Route `Space` to stand while seated or handbrake while mounted, route `F` only to vehicle exit, and route `C` only to driving/riding camera toggle (ignored at desk, on foot, or while paused). Ignore key repeat for edge-triggered actions. Core commits mode changes after dispatch, so the same press cannot act in the new mode.
+
+**Pause and focus.** Start at the desk with a click-to-play overlay. A click on the overlay always resumes. It also requests pointer lock. If the browser grants it, mouse movement orbits the camera. If the browser refuses or doesn't support it (the player declined, embedded pages, scripted key events), the game still resumes and looking falls back to click-and-drag using `CONFIG.player.dragSensitivity`. Never gate resume on pointer lock. Entering a vehicle keeps pointer lock active (mouse deltas are unused by vehicle cameras) so mounting never triggers a pause. The current `src/main.ts` calls `input.exitPointerLock()` when entering a vehicle; Core must remove that call, or every mount will pause. `Esc`, loss of pointer lock that was granted, window blur, or a hidden tab pauses the simulation while preserving the gameplay mode. Release pointer lock if it is still held. Clear held controls, queued actions, and mouse deltas. Resume with fresh input. Core owns pause state. Both `InputState.paused` and `HudSnapshot.paused` mirror it. UI / HUD owns drawing the click-to-play overlay and the pause screen from `HudSnapshot.paused`, and reports overlay clicks back to Core.
+
+**Walking camera.** Sweep a small camera sphere from the player focus point toward the orbit position against shared camera blockers. Pull in immediately at the first obstruction and ease back out as space clears. Clamp the camera below `WorldSnapshot.ceilingY` whenever the focus point or camera is inside any `WorldSnapshot.indoorRects` entry (rooms plus porch canopy).
+
+**Camera blockers have heights.** Every `cameraBlockers` entry sets both `minY` and `maxY`. Walls, the ceiling slab, the porch canopy and tall props (shelves, fridge) are blockers. Furniture lower than `1.0 m` (sofa, bed, table, chair, rug) is not a blocker, so it never pushes the camera in. Solid colliders for walking may leave `minY`/`maxY` unset, which means full height.
+
+**Key pickup.** Give the red car key and blue bike key separate, spaced interaction targets. There is no reticle in third-person view. The focused target is the one in interaction range with the best score of nearness plus how directly the character faces it, with nearness weighted higher. Show “Pick up Car Keys” / “Pick up Bike Keys” when empty-handed, “Swap for Car Keys” / “Swap for Bike Keys” when holding the other set, and “Holding Car Keys (E to hang back)” / “Holding Bike Keys (E to hang back)” when already holding that set. Carry one set at a time and return the previous set to its hook on swap.
+
+Core handles `R` (global reset) before the pause gate, so it works during play and while paused. Reset releases pointer lock, returns the player to the computer desk (`SEATED_AT_DESK`), clears the held key back onto the entryway hook, and respawns both vehicles on the driveway. Reset leaves the game paused at the click-to-play overlay.
 
 ### Car vs. Bike Handling Targets
 | Trait | Car | Bike |
@@ -106,7 +120,7 @@ D:\git\EnnaDinaInKudla\
     ├── player/                   # Third-person walking & interaction
     │   ├── playerController.ts   # Desk-to-follow camera transition, WASD, mouse orbit
     │   ├── collision.ts          # Circle-vs-AABB sliding collision helper
-    │   └── interaction.ts        # Distance/raycast focus & E-key dispatch
+    │   └── interaction.ts        # Nearness + facing focus & E-key dispatch
     ├── items/                    # Keys & hook visual/logic
     │   └── keysManager.ts        # Red car key, blue bike key, swap on hook
     ├── vehicles/                 # Car & bike arcade physics & cameras
@@ -114,14 +128,17 @@ D:\git\EnnaDinaInKudla\
     │   ├── carController.ts      # 4-wheel arcade model & car mesh
     │   └── bikeController.ts     # Lean-in arcade model & bike mesh
     └── ui/                       # Minimal HUD overlay
-        ├── hud.ts                # Crosshair, prompt pill, held key, speed, help
+        ├── hud.ts                # Prompt pill, held key, minimap, speed, help
         └── styles.css
 ```
+
+**M0 world handoff.** World returns a read-only `WorldSnapshot` to Core. Core passes it to the player, vehicle, and camera controllers. All values use world-space meters. Walking and driving share the static solid colliders. Exit checks use those colliders, current vehicle bodies supplied by the vehicle module, and walkable ground. The camera uses the camera blockers, including relevant walls and overhead geometry. The layout supplies the shared anchors.
 
 ### Multi-Agent Ownership Rules
 1. **One folder per owner** — no two agents edit the same file concurrently.
 2. **Contract changes go through `src/core/types.ts`** — lock M0 first before parallel M1 edits.
-3. **Suggested workstreams:**
+3. **Shared constants/types live in `src/core/`** (e.g., `keyHookOffsetX` in `config.ts`, `FloorRect` in `types.ts`) so feature folders depend only on `core/`, never on each other.
+4. **Suggested workstreams:**
    - **Core & Integration:** `src/core/*`, `src/main.ts`, scaffold config (`package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`)
    - **World:** `src/world/*`
    - **Player:** `src/player/*`
@@ -132,7 +149,7 @@ D:\git\EnnaDinaInKudla\
 
 ## 6. Locked Shared Contracts (`src/core/types.ts`)
 
-The input module accumulates pointer-locked mouse movement during each frame and clears it after the frame reads `InputState`. Both deltas are zero when pointer lock is inactive. Click the game view to capture the mouse and press `Esc` to release it. In walking mode, the player controller applies the deltas to orbit the follow camera around the character, clamps vertical pitch, and interprets movement relative to the camera heading. While seated, the same deltas allow a limited look from the desk. Driving and riding use their own camera behavior.
+The input module accumulates pointer-locked mouse movement (or click-and-drag fallback when pointer lock is unavailable) during each frame and clears it after the frame reads `InputState`. Capture, pause, and resume follow section 4. Mouse deltas are also cleared on pause. In walking mode, the player controller applies the deltas to orbit the follow camera around the character, clamps vertical pitch, and interprets movement relative to the camera heading. While seated, the same deltas allow a limited look from the desk. Driving and riding use their own camera behavior.
 
 ```ts
 export type GameMode =
@@ -161,6 +178,22 @@ export interface AABBCollider {
   maxY?: number;
 }
 
+export interface FloorRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface WorldSnapshot {
+  anchors: Readonly<HouseLayoutSpec['anchors']>;
+  solidColliders: readonly AABBCollider[];
+  cameraBlockers: readonly AABBCollider[]; // minY and maxY always set (see section 4)
+  indoorRects: readonly FloorRect[];      // rooms[] plus porch canopy, derived from houseLayout.ts
+  ceilingY: number;                       // camera stays below this inside indoorRects
+  groundHeightAt: (x: number, z: number) => number | null; // null means no walkable ground
+}
+
 export interface Interactable {
   id: string;
   kind: string; // V1: 'chair' | 'key_car' | 'key_bike' | 'vehicle_car' | 'vehicle_bike'; open for M4 (friend's car)
@@ -171,16 +204,19 @@ export interface Interactable {
 }
 
 export interface InputState {
-  forward: number;   // -1..1 (S/Down = -1, W/Up = +1)
-  turn: number;      // -1..1 (D/Right = -1, A/Left = +1)
-  lookDeltaX: number; // horizontal mouse movement in CSS pixels since the previous frame
-  lookDeltaY: number; // vertical mouse movement in CSS pixels since the previous frame
+  forward: number;              // -1..1 (S/Down = -1, W/Up = +1)
+  turn: number;                 // -1..1 (D/Right = -1, A/Left = +1)
   sprint: boolean;
   handbrake: boolean;
-  interactPressed: boolean; // edge-triggered E
-  standPressed: boolean;    // edge-triggered Space when seated
-  exitPressed: boolean;     // edge-triggered E or F when driving
-  cameraTogglePressed: boolean; // edge-triggered C
+  interactPressed: boolean;     // edge-triggered E routed to a walking interaction
+  standPressed: boolean;        // edge-triggered E or Space routed to seated mode
+  exitPressed: boolean;         // edge-triggered E or F routed to driving/riding exit
+  cameraTogglePressed: boolean; // edge-triggered C routed to driving/riding camera toggle
+  resetPressed: boolean;        // edge-triggered R (global reset, handled before pause gate)
+  lookDeltaX: number;           // CSS px since previous frame (0 while paused)
+  lookDeltaY: number;           // CSS px since previous frame (0 while paused)
+  pointerLocked: boolean;
+  paused: boolean;
 }
 
 export interface HudSnapshot {
@@ -191,11 +227,25 @@ export interface HudSnapshot {
   speedKmh: number;
   cameraView: CameraView;
   pointerLocked: boolean;
+  paused: boolean;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  carPos: Vec3;   // minimap marker; replaces the untyped second argument main.ts passes to hud.update today
+  bikePos: Vec3;  // minimap marker
 }
 
 export interface Anchor {
   pos: [number, number, number];
   yaw: number;
+}
+
+export interface WallOpening {
+  offset: number; // distance from wall start along wall direction (center of opening)
+  width: number;
+  height: number;
+  bottom?: number; // 0 for doorway, >0 for window sill
+  isWindow?: boolean;
 }
 
 export interface HouseLayoutSpec {
@@ -212,7 +262,7 @@ export interface HouseLayoutSpec {
     height: number;
     thickness: number;
     color?: string;
-    openings?: Array<{ offset: number; width: number; height: number }>;
+    openings?: WallOpening[];
   }>;
   anchors: {
     computerDesk: Anchor;
@@ -238,21 +288,23 @@ export interface HouseLayoutSpec {
 ## 7. Milestones & Acceptance Criteria
 
 ### Milestones
-- **M0 — Scaffold & Contracts:** Create Vite + TS + Three.js project and lock `src/core/*`.
+- **M0 — Scaffold & Contracts:** Create Vite + TS + Three.js project and lock `src/core/*`, including action ownership and the shared world handoff.
 - **M1 — Parallel Module Build:** Implement `world/`, `player/`, `items/`, `vehicles/`, and `ui/` against `core/types.ts`.
 - **M2 — Integration & QA:** Wire `src/main.ts`, build cleanly (`npm run build`), run in browser, and pass the acceptance check below.
-- **M3 — Real House Swap (after video):** Replace `src/world/houseLayout.ts` using your house video without rewriting player/key/vehicle logic.
-- **M4 — Kudla Expansion (optional later):** Add OpenStreetMap (~1 km Mangaluru roads), real car/bike models from photos, and Kudla props (palms, laterite walls, Mangalore tiles). Visit your friend's house, borrow their car, and drive it around the mapped neighborhood.
+- **M3 — Real House Swap (after video):** Replace `src/world/houseLayout.ts` using your house video without rewriting player/key/vehicle logic. Roof, ceiling slab, porch canopy, and indoor floor/ceiling checks derive from `rooms[]`; interior light/fan coordinates and the single-doorway leaf in `buildHouse.ts` may need minor tweaks if the real house has extra rooms or floors.
+- **M4 — Kudla Expansion (optional later):** Add OpenStreetMap (~1 km Mangaluru roads), real car/bike models from photos, and Kudla props (palms, laterite walls, Mangalore tiles). Visit your friend's house, borrow their car, and drive it around the mapped neighborhood. In V1, `KeyId` and `VehicleId` are each `'car' | 'bike'`. `GameMode` has separate seated, walking, driving, and riding states. In M4, decide whether the borrowed car needs its own IDs. It can use the existing driving mode.
 
 ### V1 Acceptance Check (Must Pass Before Calling Demo Done)
 Run 1 is steps 1–5 in one fresh browser session with no reload. Run 2 is step 6.
-1. Start seated facing the glowing computer monitor.
-2. Press `E` (or `Space`) → smoothly stand up into third-person walking mode. Verify mouse orbit and camera-relative movement.
-3. Walk to the entryway hook → pick **Car Keys** → try Bike first (verify clear "need bike keys" notice) → enter **Car**.
-4. Drive around the neighborhood loop, toggle `C` camera view, return home, slow down, press `E`/`F` to exit.
+1. Click the click-to-play overlay → the game resumes seated, facing the glowing computer monitor. Check it also resumes when pointer lock is refused.
+2. Press `E` (or `Space`) → smoothly stand up into third-person walking mode. Verify mouse orbit, camera-relative movement, and wall clearance at the desk, hallway, and front door. Verify Esc and switching tabs pause the game and click resumes with cleared inputs.
+3. Walk to the entryway hook → verify the distinct key prompts → pick **Car Keys** → try Bike first (verify clear "need bike keys" notice) → enter **Car**.
+4. Drive around the neighborhood loop, toggle `C` camera view, return home, and verify exit is blocked above the speed limit and when all exit paths are obstructed. Exit from a clear spot and verify the same press does not trigger a walking interaction.
 5. Walk back inside, swap to **Bike Keys**, confirm Car key returns to hook, mount **Bike**, ride the loop (verify tighter turns + lean), return home and exit.
 6. **Run 2:** reload the page and repeat starting with the **Bike** first to confirm full symmetry.
 7. Confirm zero console errors and clean `npm run build`.
+
+**Automated runs:** in dev builds only (`npm run dev`), `src/main.ts` exposes `window.__game` = `{ store, player, car, bike, keysManager, interaction }` (`store.paused` exposes pause state). Scripts can read positions and state from it while sending real key events. For test setup only, scripts may also move a parked vehicle through it, for example into a tight spot for step 4's "all exit paths blocked" case. All gameplay during a run still goes through key events. Production builds strip it (`import.meta.env.DEV`). Don't use it in gameplay code.
 
 ---
 
