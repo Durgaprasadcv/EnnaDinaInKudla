@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Anchor, InputState, VehicleId } from '../core/types';
 import { CONFIG } from '../core/config';
 import { VehicleBase } from './vehicleBase';
+import { buildAvatar, poseAvatar } from '../core/avatar';
 
 function makeBikeWheel(): THREE.Group {
   const g = new THREE.Group();
@@ -121,30 +122,24 @@ export class BikeController extends VehicleBase {
 
     this.bodyTilt.add(this.forkPivot);
 
-    // Stylized rider (visible only while riding)
-    const torso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38, 0.56, 0.24),
-      new THREE.MeshStandardMaterial({ color: '#f4a261', roughness: 0.75 })
-    );
-    torso.position.set(0, 1.18, 0.26);
-    torso.rotation.x = 0.28;
-    torso.castShadow = true;
-    this.riderGroup.add(torso);
-
+    // Rider: your character in riding pose, hips on the seat, wearing a helmet
+    const rider = buildAvatar();
+    poseAvatar(rider, 'ride', 0, 0, 1);
+    rider.root.position.set(0, -0.04, 0.42);
     const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.17, 14, 14),
+      new THREE.SphereGeometry(0.15, 14, 12),
       new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.25, metalness: 0.2 })
     );
-    helmet.position.set(0, 1.56, 0.16);
+    helmet.position.set(0, 0.75, 0); // body-space: just over the head
     helmet.castShadow = true;
-    this.riderGroup.add(helmet);
-
+    rider.body.add(helmet);
     const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.1, 0.08),
+      new THREE.BoxGeometry(0.2, 0.08, 0.06),
       new THREE.MeshStandardMaterial({ color: '#1a202c', roughness: 0.15, metalness: 0.7 })
     );
-    visor.position.set(0, 1.56, 0.01);
-    this.riderGroup.add(visor);
+    visor.position.set(0, 0.72, -0.13);
+    rider.body.add(visor);
+    this.riderGroup.add(rider.root);
 
     this.riderGroup.visible = false;
     this.bodyTilt.add(this.riderGroup);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Anchor, InputState, VehicleId } from '../core/types';
 import { CONFIG } from '../core/config';
 import { VehicleBase } from './vehicleBase';
+import { buildAvatar, poseAvatar } from '../core/avatar';
 
 function makeWheel(): THREE.Group {
   const wheel = new THREE.Group();
@@ -31,6 +32,7 @@ export class CarController extends VehicleBase {
   private frontPivots: THREE.Group[] = [];
   private targetPitch = 0;
   private targetRoll = 0;
+  private driver!: THREE.Group;
 
   constructor(spawnAnchor: Anchor) {
     super(spawnAnchor, CONFIG.car);
@@ -44,10 +46,14 @@ export class CarController extends VehicleBase {
       metalness: 0.45,
     });
     const trimMat = new THREE.MeshStandardMaterial({ color: '#24292e', roughness: 0.65 });
+    // Tinted but see-through, so the driver is visible from the chase cam
     const glassMat = new THREE.MeshStandardMaterial({
       color: '#20303e',
       roughness: 0.15,
       metalness: 0.6,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
     });
 
     // Lower chassis (front nose is at -Z)
@@ -64,11 +70,26 @@ export class CarController extends VehicleBase {
     hood.castShadow = true;
     this.bodyTilt.add(hood);
 
-    // Cabin
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.68, 2.1), bodyMat);
-    cabin.position.set(0, 1.24, 0.15);
-    cabin.castShadow = true;
-    this.bodyTilt.add(cabin);
+    // Cabin: roof on four pillars (open sides behind the glass so the driver shows)
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.08, 2.1), bodyMat);
+    roof.position.set(0, 1.54, 0.15);
+    roof.castShadow = true;
+    this.bodyTilt.add(roof);
+    for (const px of [-0.79, 0.79]) {
+      for (const pz of [-0.82, 1.12]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.1), bodyMat);
+        pillar.position.set(px, 1.23, pz);
+        this.bodyTilt.add(pillar);
+      }
+    }
+
+    // Driver: your character, seated behind the wheel (hips inside the chassis)
+    const driver = buildAvatar();
+    poseAvatar(driver, 'drive', 0, 0, 1);
+    driver.root.position.set(CONFIG.car.fpOffset.x, -0.24, 0.3);
+    this.driver = driver.root;
+    this.driver.visible = false;
+    this.bodyTilt.add(this.driver);
 
     // Windshield & side windows
     const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.5, 0.06), glassMat);
@@ -140,6 +161,14 @@ export class CarController extends VehicleBase {
     this.targetPitch = THREE.MathUtils.clamp(accel * 0.0045, -0.055, 0.045);
     // Body leans outward subtly on turns
     this.targetRoll = THREE.MathUtils.clamp(-this.steerAngle * speedNorm * 0.045, -0.055, 0.055);
+  }
+
+  protected override onEnter(): void {
+    this.driver.visible = true;
+  }
+
+  protected override onExit(): void {
+    this.driver.visible = false;
   }
 
   protected override updateVisuals(dt: number, _input: InputState | null): void {
