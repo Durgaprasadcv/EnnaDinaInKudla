@@ -84,6 +84,8 @@ export interface InputState {
   jumpPressed: boolean;         // edge-triggered Space routed to walking
   passengerPressed: boolean;    // edge-triggered G routed to driving/riding: friend in or out
   hornPressed: boolean;         // edge-triggered H routed to driving/riding
+  indicatorLeftPressed: boolean;  // edge-triggered Z routed to driving/riding: left indicator on/off
+  indicatorRightPressed: boolean; // edge-triggered X routed to driving/riding: right indicator on/off
   lookDeltaX: number; // CSS pixels from pointer lock or dragging since the last sample
   lookDeltaY: number; // CSS pixels from pointer lock or dragging since the last sample
   pointerLocked: boolean;

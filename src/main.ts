@@ -451,6 +451,8 @@ function bootstrap(map: MapWorld | null): void {
     timeCyclePressed: false,
     mutePressed: false,
     hornPressed: false,
+    indicatorLeftPressed: false,
+    indicatorRightPressed: false,
     passengerPressed: false,
     jumpPressed: false,
     lookDeltaX: 0,

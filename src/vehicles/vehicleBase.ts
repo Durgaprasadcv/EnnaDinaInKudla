@@ -43,6 +43,9 @@ export abstract class VehicleBase {
   private doors: Array<{ pivot: THREE.Group; side: 1 | -1; rear: boolean; open: number; hold: number; local: [number, number] }> = [];
   private braking = false;
   private blinkClock = 0;
+  /** Indicator switched on with Z (left) or X (right); cancels itself once the turn is done. */
+  signal: 'left' | 'right' | null = null;
+  private signalTurned = false;
   /** Rear doors you can open and close by hand: a spot just outside each, kept up to date as the vehicle moves. */
   readonly openableDoors: Array<{ spot: Vec3; isOpen: () => boolean; toggle: () => void }> = [];
 
@@ -214,10 +217,18 @@ export abstract class VehicleBase {
   private updateLampsAndDoors(dt: number, input: InputState | null): void {
     const on = this.isOccupied;
     this.braking = on && !!input && (input.handbrake || (input.forward < -0.1 && this.speed > 0.3) || (input.forward > 0.1 && this.speed < -0.3));
-    // Indicators blink on the side you're steering toward, about 1.5 times a second (positive steer is left)
+    // Indicators: Z and X switch them on and off, about 1.5 blinks a second. Like a real stalk, one cancels
+    // itself after you steer into that turn and straighten up again (positive steer is left).
+    if (on && input?.indicatorLeftPressed) this.toggleSignal('left');
+    if (on && input?.indicatorRightPressed) this.toggleSignal('right');
+    if (this.signal) {
+      const into = this.signal === 'left' ? this.steerAngle : -this.steerAngle;
+      if (into > 0.5) this.signalTurned = true;
+      else if (this.signalTurned && Math.abs(this.steerAngle) < 0.1) this.signal = null;
+    }
     this.blinkClock += dt;
     const blinkOn = this.blinkClock * 3 % 2 < 1;
-    const signal = on && Math.abs(this.steerAngle) > 0.35 ? (this.steerAngle > 0 ? 'left' : 'right') : null;
+    const signal = on ? this.signal : null;
     for (const { mat, kind } of this.lamps) {
       mat.emissiveIntensity =
         kind === 'head' ? (on ? (this.night ? 3 : 0.6) : 0.05)
@@ -240,6 +251,12 @@ export abstract class VehicleBase {
       spot.y = this.position.y;
       spot.z = this.position.z + rz * d.local[0] + fz * d.local[1];
     }
+  }
+
+  toggleSignal(side: 'left' | 'right'): void {
+    this.signal = this.signal === side ? null : side;
+    this.signalTurned = false;
+    this.blinkClock = 0; // start each signal with a flash
   }
 
   enter(): void {
