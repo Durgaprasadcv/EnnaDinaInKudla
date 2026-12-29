@@ -1,5 +1,8 @@
 import type { Anchor, FloorRect, GameMode, HudSnapshot } from '../core/types';
 import { CONFIG } from '../core/config';
+import { LANDMARKS } from '../world/streetLife';
+
+const GAUGE_LEN = 2 * Math.PI * 34 * 0.75; // 270° arc of the r=34 speed ring
 
 const MODE_LABELS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'At Computer Desk',
@@ -10,9 +13,9 @@ const MODE_LABELS: Record<GameMode, string> = {
 
 const CONTROL_HINTS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'E / Space: Stand up  •  Esc: Pause  •  R: Reset',
-  WALKING: 'WASD: Move  •  Shift: Sprint  •  Mouse: Orbit  •  E: Interact  •  Esc: Pause',
-  DRIVING_CAR: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  E/F: Exit',
-  RIDING_BIKE: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  E/F: Exit',
+  WALKING: 'WASD: Move  •  Shift: Sprint  •  Mouse: Orbit  •  E: Interact  •  T: Time  •  M: Sound  •  Esc: Pause',
+  DRIVING_CAR: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
+  RIDING_BIKE: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
 };
 
 export class Hud {
@@ -27,6 +30,7 @@ export class Hud {
   private controlsEl: HTMLElement;
   private speedCardEl: HTMLElement;
   private speedValueEl: HTMLElement;
+  private gaugeEl: SVGCircleElement;
   private camLabelEl: HTMLElement;
   private pauseOverlayEl: HTMLElement;
   private pauseSubtitleEl: HTMLElement;
@@ -74,9 +78,15 @@ export class Hud {
       <div class="hud-bottom-left hud-card" id="hud-controls"></div>
 
       <div class="hud-bottom-right hud-card hidden" id="hud-speed-card">
-        <div>
-          <span class="speed-value" id="hud-speed">0</span>
-          <span class="speed-unit">km/h</span>
+        <div class="gauge">
+          <svg viewBox="0 0 80 80" aria-hidden="true">
+            <circle class="gauge-track" cx="40" cy="40" r="34" style="stroke-dasharray:${GAUGE_LEN} 999" />
+            <circle class="gauge-fill" id="hud-gauge" cx="40" cy="40" r="34" style="stroke-dasharray:0 999" />
+          </svg>
+          <div class="gauge-text">
+            <span class="speed-value" id="hud-speed">0</span>
+            <span class="speed-unit">km/h</span>
+          </div>
         </div>
         <div class="cam-label" id="hud-cam-label">Chase Cam [C]</div>
       </div>
@@ -86,9 +96,26 @@ export class Hud {
           <div class="pause-title">EnnaDinaInKudla</div>
           <div class="pause-subtitle" id="hud-pause-subtitle">Click to start at your computer desk</div>
           <div class="pause-cta" id="hud-pause-cta">Click to Play</div>
-          <div class="pause-keys">
-            E / Space: Stand up &nbsp;•&nbsp; WASD: Walk / Drive &nbsp;•&nbsp; E: Keys / Vehicle<br />
-            C: Camera view &nbsp;•&nbsp; Esc: Pause &nbsp;•&nbsp; R: Reset to desk
+          <div class="how-to">
+            <div class="how-to-title">How to play</div>
+            <ol class="how-to-steps">
+              <li>Stand up from your computer</li>
+              <li>Grab the <b class="car">car</b> or <b class="bike">bike</b> keys by the front door</li>
+              <li>Walk to that vehicle and ride around Kudla</li>
+            </ol>
+            <div class="key-grid">
+              <kbd>W A S D</kbd><span>Walk / drive</span>
+              <kbd>Mouse</kbd><span>Look around</span>
+              <kbd>E</kbd><span>Stand, keys, enter, exit</span>
+              <kbd>Shift</kbd><span>Sprint</span>
+              <kbd>Space</kbd><span>Handbrake</span>
+              <kbd>C</kbd><span>Camera view</span>
+              <kbd>H</kbd><span>Horn</span>
+              <kbd>T</kbd><span>Time of day</span>
+              <kbd>M</kbd><span>Sound on / off</span>
+              <kbd>Esc</kbd><span>Pause</span>
+              <kbd>R</kbd><span>Back to desk</span>
+            </div>
           </div>
         </div>
       </div>
@@ -105,6 +132,7 @@ export class Hud {
     this.controlsEl = root.querySelector('#hud-controls')!;
     this.speedCardEl = root.querySelector('#hud-speed-card')!;
     this.speedValueEl = root.querySelector('#hud-speed')!;
+    this.gaugeEl = root.querySelector('#hud-gauge')!;
     this.camLabelEl = root.querySelector('#hud-cam-label')!;
     this.pauseOverlayEl = root.querySelector('#hud-pause-overlay')!;
     this.pauseSubtitleEl = root.querySelector('#hud-pause-subtitle')!;
@@ -180,6 +208,10 @@ export class Hud {
     this.speedCardEl.classList.toggle('hidden', !driving);
     if (driving) {
       this.speedValueEl.textContent = String(Math.round(snapshot.speedKmh));
+      const topKmh = CONFIG[snapshot.mode === 'DRIVING_CAR' ? 'car' : 'bike'].maxSpeed * 3.6;
+      const frac = Math.min(1, Math.abs(snapshot.speedKmh) / topKmh);
+      this.gaugeEl.style.strokeDasharray = `${(frac * GAUGE_LEN).toFixed(1)} 999`;
+      this.gaugeEl.classList.toggle('hot', frac > 0.85);
       this.camLabelEl.textContent =
         snapshot.cameraView === 'chase' ? 'Chase Cam [C]' : 'First-Person [C]';
     }
@@ -258,6 +290,25 @@ export class Hud {
     ctx.font = 'bold 9px system-ui';
     ctx.strokeText('HOME', homeX + 7, homeY + 3);
     ctx.fillText('HOME', homeX + 7, homeY + 3);
+
+    // Landmark labels (outdoors only; indoors the map zooms to the house)
+    if (!indoors) {
+      ctx.font = '600 8px system-ui';
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(20, 30, 28, 0.85)';
+      ctx.fillStyle = '#f7f1df';
+      for (const l of LANDMARKS) {
+        const lx = Math.min(w - 4, Math.max(4, toX(l.x)));
+        const ly = toY(l.z);
+        ctx.beginPath();
+        ctx.arc(lx, ly, 2, 0, Math.PI * 2);
+        ctx.fill();
+        const tw = ctx.measureText(l.label).width;
+        const tx = Math.min(w - tw - 2, Math.max(2, lx - tw / 2));
+        ctx.strokeText(l.label, tx, ly - 4);
+        ctx.fillText(l.label, tx, ly - 4);
+      }
+    }
 
     // Car dot (red)
     ctx.fillStyle = '#ef473a';

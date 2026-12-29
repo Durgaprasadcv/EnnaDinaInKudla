@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../core/types';
 import { CONFIG } from '../core/config';
+import { buildStreetLife } from './streetLife';
 
 export interface NeighborhoodBuildResult {
   group: THREE.Group;
@@ -317,11 +318,17 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
       maxY: c.maxY ?? 8,
     }));
 
+  // After cameraBlockers on purpose: moving autos block cars and people, not the camera.
+  const updateStreetLife = buildStreetLife(group, colliders);
+  let lastTime = 0;
+
   return {
     group,
     colliders,
     cameraBlockers,
     update: (time: number) => {
+      updateStreetLife(Math.min(0.05, Math.max(0, time - lastTime)));
+      lastTime = time;
       for (const entry of palmCrowns) {
         entry.crown.rotation.z = Math.sin(time * 1.1 + entry.phase) * 0.045;
         entry.crown.rotation.x = Math.cos(time * 0.9 + entry.phase) * 0.035;

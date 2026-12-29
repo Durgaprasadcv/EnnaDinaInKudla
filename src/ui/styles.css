@@ -294,3 +294,88 @@ body {
   font-size: 0.875rem;
   text-align: center;
 }
+/* Speed gauge: 270° ring, gap at the bottom */
+.gauge {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  margin-left: auto;
+}
+.gauge svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(135deg);
+}
+.gauge circle {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.gauge-track {
+  stroke: rgba(255, 255, 255, 0.14);
+}
+.gauge-fill {
+  stroke: #ffd27d;
+  transition: stroke-dasharray 0.12s linear, stroke 0.2s;
+}
+.gauge-fill.hot {
+  stroke: #ef473a;
+}
+.gauge-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.gauge-text .speed-unit {
+  margin-left: 0;
+}
+.hud-bottom-right .cam-label {
+  text-align: center;
+}
+
+/* How-to-play card on the start / pause screen */
+.how-to {
+  margin-top: 18px;
+  text-align: left;
+  font-size: 12px;
+  color: #c9d5e0;
+}
+.how-to-title {
+  font-weight: 700;
+  color: #ffd27d;
+  margin-bottom: 6px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.how-to-steps {
+  padding-left: 18px;
+  line-height: 1.55;
+  margin-bottom: 10px;
+}
+.how-to b.car { color: #ff7a6e; }
+.how-to b.bike { color: #6db8ff; }
+.key-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content 1fr;
+  gap: 5px 10px;
+  align-items: center;
+}
+.key-grid kbd {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 1px 7px;
+  justify-self: start;
+}
+.pause-card {
+  max-width: 460px;
+}
