@@ -3,6 +3,8 @@ export const CONFIG = {
     floorY: 0.05,
     groundY: 0,
     boundsHalfSize: 92,
+    oceanEdgeX: -78,
+    keyHookOffsetX: 0.24,
   },
   player: {
     eyeHeightStanding: 1.65,
@@ -11,12 +13,14 @@ export const CONFIG = {
     walkSpeed: 4.3,
     sprintSpeed: 6.8,
     lookSensitivity: 0.0024,
+    dragSensitivity: 0.004,
     seatedMaxYawOffset: Math.PI * 0.42,
     seatedMaxPitch: Math.PI * 0.25,
     transitionDuration: 0.65,
     interactDistance: 2.8,
     followDistance: 3.4,
-    followMinDistance: 0.9,
+    followMinDistance: 0.85,
+    cameraRadius: 0.24,
     followPivotHeight: 1.42,
     followDefaultPitch: 0.28,
     followMinPitch: -0.22,
@@ -24,13 +28,14 @@ export const CONFIG = {
     houseCeilingY: 2.95,
   },
   exit: {
-    maxSpeedMs: 4.2, // ~15 km/h
-    sideOffset: 1.9,
+    maxSpeedMs: 0.83, // ~3 km/h
+    sideOffset: 1.8,
+    rearOffset: 2.8,
   },
   car: {
     maxSpeed: 22,       // ~79 km/h
     maxReverseSpeed: 8,
-    accel: 8.5,
+    accel: 8.0,
     brakeDecel: 16,
     coastDecel: 5.5,
     handbrakeDecel: 22,

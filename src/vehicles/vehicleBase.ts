@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import type { AABBCollider, Anchor, CameraView, InputState, VehicleId } from '../core/types';
+import type {
+  AABBCollider,
+  Anchor,
+  CameraView,
+  InputState,
+  VehicleId,
+  WorldSnapshot,
+} from '../core/types';
 import { CONFIG } from '../core/config';
 import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
 
@@ -73,25 +80,69 @@ export abstract class VehicleBase {
     };
   }
 
-  getExitPosition(colliders: AABBCollider[]): { x: number; y: number; z: number; yaw: number } {
+  getExitPosition(
+    world: WorldSnapshot,
+    otherVehicleCollider: AABBCollider
+  ): { x: number; y: number; z: number; yaw: number } | null {
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
     const forwardX = -Math.sin(this.yaw);
     const forwardZ = -Math.cos(this.yaw);
-    const dist = CONFIG.exit.sideOffset;
+    const side = CONFIG.exit.sideOffset;
+    const rear = CONFIG.exit.rearOffset;
 
+    // Order from FINAL_PLAN §3: 1.8 m left -> 1.8 m right -> 2.8 m behind.
+    // Start each sweep at the vehicle's corresponding door/dismount edge.
+    const halfWidth = this.id === 'car' ? 0.95 : 0.3;
+    const halfLength = this.id === 'car' ? 2.05 : 1.05;
     const candidates = [
-      { x: this.position.x - rightX * dist, z: this.position.z - rightZ * dist }, // driver left
-      { x: this.position.x + rightX * dist, z: this.position.z + rightZ * dist }, // right fallback
-      { x: this.position.x - forwardX * 2.8, z: this.position.z - forwardZ * 2.8 }, // behind fallback
+      {
+        startX: this.position.x - rightX * halfWidth,
+        startZ: this.position.z - rightZ * halfWidth,
+        endX: this.position.x - rightX * side,
+        endZ: this.position.z - rightZ * side,
+      },
+      {
+        startX: this.position.x + rightX * halfWidth,
+        startZ: this.position.z + rightZ * halfWidth,
+        endX: this.position.x + rightX * side,
+        endZ: this.position.z + rightZ * side,
+      },
+      {
+        startX: this.position.x - forwardX * halfLength,
+        startZ: this.position.z - forwardZ * halfLength,
+        endX: this.position.x - forwardX * rear,
+        endZ: this.position.z - forwardZ * rear,
+      },
     ];
 
+    const sweepColliders: AABBCollider[] = [...world.solidColliders, otherVehicleCollider];
+    const landingColliders: AABBCollider[] = [...sweepColliders, this.getCollider()];
+    const radius = CONFIG.player.radius + 0.05;
+
     for (const c of candidates) {
-      if (!isCircleBlocked(c.x, c.z, CONFIG.player.radius + 0.05, colliders)) {
-        return { x: c.x, y: CONFIG.world.groundY, z: c.z, yaw: this.yaw };
+      let pathClear = true;
+      const samples = 6;
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const sx = c.startX + (c.endX - c.startX) * t;
+        const sz = c.startZ + (c.endZ - c.startZ) * t;
+        if (world.groundHeightAt(sx, sz) === null) {
+          pathClear = false;
+          break;
+        }
+        const activeColliders = i === samples ? landingColliders : sweepColliders;
+        if (isCircleBlocked(sx, sz, radius, activeColliders)) {
+          pathClear = false;
+          break;
+        }
+      }
+      if (pathClear) {
+        const groundY = world.groundHeightAt(c.endX, c.endZ) ?? CONFIG.world.groundY;
+        return { x: c.endX, y: groundY, z: c.endZ, yaw: this.yaw };
       }
     }
-    return { x: candidates[0].x, y: CONFIG.world.groundY, z: candidates[0].z, yaw: this.yaw };
+    return null;
   }
 
   enter(): void {
@@ -112,10 +163,11 @@ export abstract class VehicleBase {
     input: InputState | null,
     colliders: AABBCollider[],
     camera?: THREE.PerspectiveCamera,
-    cameraView: CameraView = 'chase'
+    cameraView: CameraView = 'chase',
+    groundHeightAt?: (x: number, z: number) => number | null
   ): void {
     if (this.isOccupied && input) {
-      this.stepPhysics(dt, input, colliders);
+      this.stepPhysics(dt, input, colliders, groundHeightAt);
     } else if (Math.abs(this.speed) > 0.02) {
       // Gentle friction when empty
       this.speed *= Math.max(0, 1 - dt * 5);
@@ -129,7 +181,12 @@ export abstract class VehicleBase {
     }
   }
 
-  protected stepPhysics(dt: number, input: InputState, colliders: AABBCollider[]): void {
+  protected stepPhysics(
+    dt: number,
+    input: InputState,
+    colliders: AABBCollider[],
+    groundHeightAt?: (x: number, z: number) => number | null
+  ): void {
     const p = this.params;
     const prevSpeed = this.speed;
 
@@ -172,6 +229,13 @@ export abstract class VehicleBase {
     this.position.z += forwardZ * this.speed * dt;
 
     resolveCircleCollisions(this.position, p.wheelBaseRadius, colliders);
+
+    // Stop/push back at non-walkable ground edges (e.g., coastal ocean)
+    if (groundHeightAt && groundHeightAt(this.position.x, this.position.z) === null) {
+      this.position.x = prevX;
+      this.position.z = prevZ;
+      this.speed = 0;
+    }
 
     // Damp speed if collided against a solid obstacle
     const actualMove = Math.hypot(this.position.x - prevX, this.position.z - prevZ);

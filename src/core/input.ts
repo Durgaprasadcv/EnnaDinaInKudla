@@ -1,20 +1,34 @@
-import type { InputState } from './types';
+import type { GameMode, InputState } from './types';
+
+export interface InputCallbacks {
+  onPointerLockLost?: () => void;
+  onFocusLost?: () => void;
+  onEscape?: () => void;
+}
 
 export class InputManager {
   private keysDown = new Set<string>();
   private queued = new Set<string>();
   private lookDeltaX = 0;
   private lookDeltaY = 0;
+  private isDragging = false;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
   private canvas: HTMLCanvasElement;
   private pointerLocked = false;
+  private callbacks: InputCallbacks;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, callbacks: InputCallbacks = {}) {
     this.canvas = canvas;
+    this.callbacks = callbacks;
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
     document.addEventListener('mousemove', this.handleMouseMove);
+    canvas.addEventListener('mousedown', this.handleMouseDown);
+    window.addEventListener('mouseup', this.handleMouseUp);
   }
 
   requestPointerLock(): void {
@@ -23,11 +37,11 @@ export class InputManager {
       const maybePromise = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
       if (maybePromise && typeof maybePromise.catch === 'function') {
         maybePromise.catch(() => {
-          // Ignore pointer lock rejection when disallowed by browser policy.
+          // Refused or unsupported — resume still proceeds with click-and-drag fallback.
         });
       }
     } catch {
-      // Safe no-op if pointer lock is unavailable.
+      // Safe no-op; click-and-drag fallback handles looking.
     }
   }
 
@@ -37,11 +51,49 @@ export class InputManager {
     }
   }
 
+  clearAll(): void {
+    this.keysDown.clear();
+    this.queued.clear();
+    this.lookDeltaX = 0;
+    this.lookDeltaY = 0;
+    this.isDragging = false;
+  }
+
   isPointerLocked(): boolean {
     return this.pointerLocked;
   }
 
-  sample(): InputState {
+  /**
+   * Snapshot and route inputs once per frame using the start-of-frame mode and pause state.
+   * Edge-triggered actions ignore key repeat and cannot fire in two modes on the same frame.
+   */
+  sample(mode: GameMode, paused: boolean): InputState {
+    const resetPressed = this.consume('KeyR');
+
+    if (paused) {
+      this.lookDeltaX = 0;
+      this.lookDeltaY = 0;
+      this.queued.delete('KeyE');
+      this.queued.delete('KeyF');
+      this.queued.delete('Space');
+      this.queued.delete('KeyC');
+      return {
+        forward: 0,
+        turn: 0,
+        sprint: false,
+        handbrake: false,
+        interactPressed: false,
+        standPressed: false,
+        exitPressed: false,
+        cameraTogglePressed: false,
+        resetPressed,
+        lookDeltaX: 0,
+        lookDeltaY: 0,
+        pointerLocked: this.pointerLocked,
+        paused: true,
+      };
+    }
+
     const forward =
       (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') ? 1 : 0) -
       (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') ? 1 : 0);
@@ -52,25 +104,30 @@ export class InputManager {
 
     const ePressed = this.consume('KeyE');
     const fPressed = this.consume('KeyF');
+    const spacePressed = this.consume('Space');
+    const cPressed = this.consume('KeyC');
 
-    const dx = this.pointerLocked ? this.lookDeltaX : 0;
-    const dy = this.pointerLocked ? this.lookDeltaY : 0;
+    const mounted = mode === 'DRIVING_CAR' || mode === 'RIDING_BIKE';
+
+    const dx = this.lookDeltaX;
+    const dy = this.lookDeltaY;
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
 
     return {
       forward,
       turn,
-      sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
-      handbrake: this.keysDown.has('Space'),
-      interactPressed: ePressed,
-      standPressed: this.consume('Space'),
-      exitPressed: ePressed || fPressed,
-      cameraTogglePressed: this.consume('KeyC'),
-      resetPressed: this.consume('KeyR'),
+      sprint: mode === 'WALKING' && (this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight')),
+      handbrake: mounted && this.keysDown.has('Space'),
+      interactPressed: mode === 'WALKING' && ePressed,
+      standPressed: mode === 'SEATED_AT_DESK' && (ePressed || spacePressed),
+      exitPressed: mounted && (ePressed || fPressed),
+      cameraTogglePressed: mounted && cPressed,
+      resetPressed,
       lookDeltaX: dx,
       lookDeltaY: dy,
       pointerLocked: this.pointerLocked,
+      paused: false,
     };
   }
 
@@ -78,8 +135,11 @@ export class InputManager {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     document.removeEventListener('mousemove', this.handleMouseMove);
+    this.canvas.removeEventListener('mousedown', this.handleMouseDown);
+    window.removeEventListener('mouseup', this.handleMouseUp);
   }
 
   private consume(code: string): boolean {
@@ -92,6 +152,11 @@ export class InputManager {
 
   private handleKeyDown = (event: KeyboardEvent): void => {
     const code = event.code;
+    if (code === 'Escape') {
+      this.clearAll();
+      this.callbacks.onEscape?.();
+      return;
+    }
     if (
       code === 'ArrowUp' ||
       code === 'ArrowDown' ||
@@ -102,7 +167,7 @@ export class InputManager {
       event.preventDefault();
     }
 
-    if (!event.repeat) {
+    if (!event.repeat && (code === 'KeyE' || code === 'KeyF' || code === 'Space' || code === 'KeyC' || code === 'KeyR')) {
       this.queued.add(code);
     }
     this.keysDown.add(code);
@@ -113,21 +178,48 @@ export class InputManager {
   };
 
   private handleBlur = (): void => {
-    this.keysDown.clear();
-    this.queued.clear();
+    this.clearAll();
+    this.callbacks.onFocusLost?.();
   };
 
-  private handlePointerLockChange = (): void => {
-    this.pointerLocked = document.pointerLockElement === this.canvas;
-    if (!this.pointerLocked) {
-      this.lookDeltaX = 0;
-      this.lookDeltaY = 0;
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.clearAll();
+      this.callbacks.onFocusLost?.();
     }
   };
 
+  private handlePointerLockChange = (): void => {
+    const wasLocked = this.pointerLocked;
+    this.pointerLocked = document.pointerLockElement === this.canvas;
+    // Only pause on loss of a pointer lock that was actually granted.
+    if (wasLocked && !this.pointerLocked) {
+      this.clearAll();
+      this.callbacks.onPointerLockLost?.();
+    }
+  };
+
+  private handleMouseDown = (event: MouseEvent): void => {
+    if (event.button === 0 && !this.pointerLocked) {
+      this.isDragging = true;
+      this.lastPointerX = event.clientX;
+      this.lastPointerY = event.clientY;
+    }
+  };
+
+  private handleMouseUp = (): void => {
+    this.isDragging = false;
+  };
+
   private handleMouseMove = (event: MouseEvent): void => {
-    if (!this.pointerLocked) return;
-    this.lookDeltaX += event.movementX;
-    this.lookDeltaY += event.movementY;
+    if (this.pointerLocked) {
+      this.lookDeltaX += event.movementX;
+      this.lookDeltaY += event.movementY;
+    } else if (this.isDragging) {
+      this.lookDeltaX += event.clientX - this.lastPointerX;
+      this.lookDeltaY += event.clientY - this.lastPointerY;
+      this.lastPointerX = event.clientX;
+      this.lastPointerY = event.clientY;
+    }
   };
 }

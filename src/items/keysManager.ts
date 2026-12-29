@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Interactable, KeyId } from '../core/types';
 import { GameStore } from '../core/events';
-import { KEY_HOOK_OFFSET_X } from '../world/buildHouse';
+import { CONFIG } from '../core/config';
 
 interface KeyMeshBundle {
   id: KeyId;
@@ -87,8 +87,8 @@ export class KeysManager {
     };
 
     this.keys = {
-      car: makeBundle('car', -KEY_HOOK_OFFSET_X, '#ef473a'),
-      bike: makeBundle('bike', KEY_HOOK_OFFSET_X, '#3b9eff'),
+      car: makeBundle('car', -CONFIG.world.keyHookOffsetX, '#ef473a'),
+      bike: makeBundle('bike', CONFIG.world.keyHookOffsetX, '#3b9eff'),
     };
 
     store.events.on('keyChanged', () => this.syncVisibility());

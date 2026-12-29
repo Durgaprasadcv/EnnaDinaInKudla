@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import type { AABBCollider, HouseLayoutSpec, WallOpening } from '../core/types';
+import type { AABBCollider, FloorRect, HouseLayoutSpec, WallOpening } from '../core/types';
 import { CONFIG } from '../core/config';
-
-export const KEY_HOOK_OFFSET_X = 0.24;
 
 export interface HouseBuildResult {
   group: THREE.Group;
   colliders: AABBCollider[];
+  cameraBlockers: AABBCollider[];
+  roomRects: FloorRect[];
+  ceilingRects: FloorRect[];
   keyHookBoardPosition: THREE.Vector3;
   chairStandPosition: THREE.Vector3;
   update: (time: number) => void;
@@ -270,8 +271,33 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
     slab.name = `room_${room.id}`;
   }
 
+  // Derive house footprint bounds from layout.rooms so M3 swaps resize ceiling & roof automatically
+  const roomRects: FloorRect[] = layout.rooms.map((r) => ({
+    minX: Math.min(r.min[0], r.max[0]),
+    maxX: Math.max(r.min[0], r.max[0]),
+    minZ: Math.min(r.min[1], r.max[1]),
+    maxZ: Math.max(r.min[1], r.max[1]),
+  }));
+  const boundsMinX = Math.min(...roomRects.map((r) => r.minX));
+  const boundsMaxX = Math.max(...roomRects.map((r) => r.maxX));
+  const boundsMinZ = Math.min(...roomRects.map((r) => r.minZ));
+  const boundsMaxZ = Math.max(...roomRects.map((r) => r.maxZ));
+  const houseW = boundsMaxX - boundsMinX;
+  const houseD = boundsMaxZ - boundsMinZ;
+  const houseCX = (boundsMinX + boundsMaxX) / 2;
+  const houseCZ = (boundsMinZ + boundsMaxZ) / 2;
+
+  const ceilingRects: FloorRect[] = [
+    ...roomRects,
+    // Front porch canopy footprint extending slightly past the south edge
+    { minX: boundsMinX - 0.1, maxX: boundsMaxX + 0.1, minZ: boundsMaxZ, maxZ: boundsMaxZ + 1.45 },
+  ];
+
   // Soft baseboard / porch slab out front
-  addBox(group, 11.4, 0.06, 1.55, 0, 0.03, 3.25, '#c9b79f', { castShadow: false, receiveShadow: true });
+  addBox(group, houseW + 0.4, 0.06, 1.55, houseCX, 0.03, boundsMaxZ + 0.75, '#c9b79f', {
+    castShadow: false,
+    receiveShadow: true,
+  });
 
   // Build walls & colliders
   for (const wall of layout.walls) {
@@ -287,32 +313,36 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   addBox(doorPivot, 0.06, 0.06, 0.14, -0.92, 1.05, 0.05, '#d4af37', { metalness: 0.8, roughness: 0.25 });
   group.add(doorPivot);
 
-  // Subtle Mangalore-tile sloped roof overhang (open underside feel, warm silhouette)
+  // Subtle Mangalore-tile sloped roof overhang derived from room bounds
   const roofMat = new THREE.MeshStandardMaterial({ color: '#b34b32', roughness: 0.78 });
-  const roofNorth = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.18, 5.4), roofMat);
-  roofNorth.position.set(0, 3.92, -3.55);
+  const roofNorth = new THREE.Mesh(new THREE.BoxGeometry(houseW + 1.2, 0.18, houseD * 0.68), roofMat);
+  roofNorth.position.set(houseCX, 3.92, houseCZ - houseD * 0.25);
   roofNorth.rotation.x = 0.26;
   roofNorth.castShadow = true;
   roofNorth.receiveShadow = true;
   group.add(roofNorth);
 
-  const roofSouth = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.18, 6.2), roofMat);
-  roofSouth.position.set(0, 3.8, 0.75);
+  const roofSouth = new THREE.Mesh(new THREE.BoxGeometry(houseW + 1.2, 0.18, houseD * 0.78), roofMat);
+  roofSouth.position.set(houseCX, 3.8, houseCZ + houseD * 0.28);
   roofSouth.rotation.x = -0.26;
   roofSouth.castShadow = true;
   roofSouth.receiveShadow = true;
   group.add(roofSouth);
 
   // Ceiling slab (keeps indoor lighting cozy & avoids harsh sky glare inside)
-  addBox(group, 11.2, 0.12, 8.2, 0, 3.2, -1.5, '#f2ece1', { castShadow: false, receiveShadow: true });
+  addBox(group, houseW + 0.2, 0.12, houseD + 0.2, houseCX, 3.2, houseCZ, '#f2ece1', {
+    castShadow: false,
+    receiveShadow: true,
+  });
 
   // Porch pillars (left & right outside front door, clear of driveway path)
-  for (const px of [-2.4, 2.4, -5.1, 5.1]) {
-    addBox(group, 0.26, 3.1, 0.26, px, 1.55, 3.9, '#e7dcc8');
-    pushColliderFromBox(colliders, `porch_pillar_${px}`, px, 3.9, 0.3, 0.3);
+  const porchZ = boundsMaxZ + 1.4;
+  for (const px of [houseCX - 2.4, houseCX + 2.4, boundsMinX + 0.4, boundsMaxX - 0.4]) {
+    addBox(group, 0.26, 3.1, 0.26, px, 1.55, porchZ, '#e7dcc8');
+    pushColliderFromBox(colliders, `porch_pillar_${px}`, px, porchZ, 0.3, 0.3);
   }
   // Porch canopy extension
-  addBox(group, 11.4, 0.18, 1.7, 0, 3.12, 3.3, '#b34b32');
+  addBox(group, houseW + 0.4, 0.18, 1.7, houseCX, 3.12, boundsMaxZ + 0.8, '#b34b32');
 
   // --- Computer Desk & Setup ---
   const deskPos = layout.anchors.computerDesk.pos;
@@ -365,7 +395,7 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   deskGroup.add(lampLight);
 
   group.add(deskGroup);
-  pushColliderFromBox(colliders, 'computer_desk', deskPos[0], deskPos[2], 1.78, 0.84, 1.2);
+  pushColliderFromBox(colliders, 'computer_desk', deskPos[0], deskPos[2], 1.78, 0.84, 0.9);
 
   // --- Office Chair ---
   const chairPos = layout.anchors.chairSeat.pos;
@@ -394,7 +424,7 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   board.name = 'key_hook_board';
 
   // Brass pegs (left from inside looking toward +Z = bike side? Wait: from inside looking toward +Z, +X is LEFT and -X is RIGHT!)
-  for (const hx of [-KEY_HOOK_OFFSET_X, KEY_HOOK_OFFSET_X]) {
+  for (const hx of [-CONFIG.world.keyHookOffsetX, CONFIG.world.keyHookOffsetX]) {
     const peg = new THREE.Mesh(
       new THREE.CylinderGeometry(0.014, 0.014, 0.08, 10),
       new THREE.MeshStandardMaterial({ color: '#e2bd56', metalness: 0.85, roughness: 0.2 })
@@ -521,9 +551,21 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   // Standing position slightly behind the chair so the player never spawns inside the chair
   const chairStandPosition = new THREE.Vector3(chairPos[0] + 0.95, floorY, chairPos[2] + 0.45);
 
+  // Camera blockers include walls, porch pillars & tall props (>= 1.0 m) with explicit minY/maxY
+  const cameraBlockers: AABBCollider[] = colliders
+    .filter((c) => c.maxY === undefined || c.maxY >= 1.0)
+    .map((c) => ({
+      ...c,
+      minY: c.minY ?? 0,
+      maxY: c.maxY ?? 3.2,
+    }));
+
   return {
     group,
     colliders,
+    cameraBlockers,
+    roomRects,
+    ceilingRects,
     keyHookBoardPosition: new THREE.Vector3(hookPos[0], hookPos[1], hookPos[2]),
     chairStandPosition,
     update: (time: number) => {

@@ -5,6 +5,7 @@ import { CONFIG } from '../core/config';
 export interface NeighborhoodBuildResult {
   group: THREE.Group;
   colliders: AABBCollider[];
+  cameraBlockers: AABBCollider[];
   update: (time: number) => void;
 }
 
@@ -308,9 +309,18 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     }
   }
 
+  const cameraBlockers: AABBCollider[] = colliders
+    .filter((c) => c.maxY === undefined || c.maxY >= 1.0) // plan: only obstacles under 1.0 m are skipped
+    .map((c) => ({
+      ...c,
+      minY: c.minY ?? 0,
+      maxY: c.maxY ?? 8,
+    }));
+
   return {
     group,
     colliders,
+    cameraBlockers,
     update: (time: number) => {
       for (const entry of palmCrowns) {
         entry.crown.rotation.z = Math.sin(time * 1.1 + entry.phase) * 0.045;

@@ -27,6 +27,7 @@ export class EventBus<Events extends Record<string, unknown>> {
 export interface GameEvents {
   [key: string]: unknown;
   modeChanged: { from: GameMode; to: GameMode };
+  pauseChanged: { paused: boolean };
   keyChanged: { key: KeyId | null };
   notice: { message: string; duration?: number };
   hudUpdated: HudSnapshot;
@@ -36,6 +37,11 @@ export class GameStore {
   readonly events = new EventBus<GameEvents>();
 
   mode: GameMode = 'SEATED_AT_DESK';
+  private pauseState = true;
+
+  get paused(): boolean {
+    return this.pauseState;
+  }
   heldKey: KeyId | null = null;
   cameraView: CameraView = 'chase';
   prompt: string | null = null;
@@ -49,6 +55,12 @@ export class GameStore {
     const prev = this.mode;
     this.mode = next;
     this.events.emit('modeChanged', { from: prev, to: next });
+  }
+
+  setPaused(next: boolean): void {
+    if (this.paused === next) return;
+    this.pauseState = next;
+    this.events.emit('pauseChanged', { paused: next });
   }
 
   setHeldKey(key: KeyId | null): void {
