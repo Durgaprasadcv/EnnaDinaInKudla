@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import type { AABBCollider, Anchor, CameraView, InputState, VehicleId } from '../core/types';
+import type {
+  AABBCollider,
+  Anchor,
+  CameraView,
+  InputState,
+  VehicleId,
+  WorldSnapshot,
+} from '../core/types';
 import { CONFIG } from '../core/config';
 import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
 
@@ -36,6 +43,9 @@ export abstract class VehicleBase {
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private initializedCam = false;
+  private readonly cameraRay = new THREE.Ray();
+  private readonly cameraBox = new THREE.Box3();
+  private readonly cameraHit = new THREE.Vector3();
 
   constructor(spawnAnchor: Anchor, params: VehicleParams) {
     this.spawnAnchor = spawnAnchor;
@@ -73,25 +83,69 @@ export abstract class VehicleBase {
     };
   }
 
-  getExitPosition(colliders: AABBCollider[]): { x: number; y: number; z: number; yaw: number } {
+  getExitPosition(
+    world: WorldSnapshot,
+    otherVehicleCollider: AABBCollider
+  ): { x: number; y: number; z: number; yaw: number } | null {
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
     const forwardX = -Math.sin(this.yaw);
     const forwardZ = -Math.cos(this.yaw);
-    const dist = CONFIG.exit.sideOffset;
+    const side = CONFIG.exit.sideOffset;
+    const rear = CONFIG.exit.rearOffset;
 
+    // Order from FINAL_PLAN §3: 1.8 m left -> 1.8 m right -> 2.8 m behind.
+    // Start each sweep at the vehicle's corresponding door/dismount edge.
+    const halfWidth = this.id === 'car' ? 0.95 : 0.3;
+    const halfLength = this.id === 'car' ? 2.05 : 1.05;
     const candidates = [
-      { x: this.position.x - rightX * dist, z: this.position.z - rightZ * dist }, // driver left
-      { x: this.position.x + rightX * dist, z: this.position.z + rightZ * dist }, // right fallback
-      { x: this.position.x - forwardX * 2.8, z: this.position.z - forwardZ * 2.8 }, // behind fallback
+      {
+        startX: this.position.x - rightX * halfWidth,
+        startZ: this.position.z - rightZ * halfWidth,
+        endX: this.position.x - rightX * side,
+        endZ: this.position.z - rightZ * side,
+      },
+      {
+        startX: this.position.x + rightX * halfWidth,
+        startZ: this.position.z + rightZ * halfWidth,
+        endX: this.position.x + rightX * side,
+        endZ: this.position.z + rightZ * side,
+      },
+      {
+        startX: this.position.x - forwardX * halfLength,
+        startZ: this.position.z - forwardZ * halfLength,
+        endX: this.position.x - forwardX * rear,
+        endZ: this.position.z - forwardZ * rear,
+      },
     ];
 
+    const sweepColliders: AABBCollider[] = [...world.solidColliders, otherVehicleCollider];
+    const landingColliders: AABBCollider[] = [...sweepColliders, this.getCollider()];
+    const radius = CONFIG.player.radius + 0.05;
+
     for (const c of candidates) {
-      if (!isCircleBlocked(c.x, c.z, CONFIG.player.radius + 0.05, colliders)) {
-        return { x: c.x, y: CONFIG.world.groundY, z: c.z, yaw: this.yaw };
+      let pathClear = true;
+      const samples = 6;
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const sx = c.startX + (c.endX - c.startX) * t;
+        const sz = c.startZ + (c.endZ - c.startZ) * t;
+        if (world.groundHeightAt(sx, sz) === null) {
+          pathClear = false;
+          break;
+        }
+        const activeColliders = i === samples ? landingColliders : sweepColliders;
+        if (isCircleBlocked(sx, sz, radius, activeColliders)) {
+          pathClear = false;
+          break;
+        }
+      }
+      if (pathClear) {
+        const groundY = world.groundHeightAt(c.endX, c.endZ) ?? CONFIG.world.groundY;
+        return { x: c.endX, y: groundY, z: c.endZ, yaw: this.yaw };
       }
     }
-    return { x: candidates[0].x, y: CONFIG.world.groundY, z: candidates[0].z, yaw: this.yaw };
+    return null;
   }
 
   enter(): void {
@@ -112,10 +166,12 @@ export abstract class VehicleBase {
     input: InputState | null,
     colliders: AABBCollider[],
     camera?: THREE.PerspectiveCamera,
-    cameraView: CameraView = 'chase'
+    cameraView: CameraView = 'chase',
+    groundHeightAt?: (x: number, z: number) => number | null,
+    cameraBlockers: readonly AABBCollider[] = []
   ): void {
     if (this.isOccupied && input) {
-      this.stepPhysics(dt, input, colliders);
+      this.stepPhysics(dt, input, colliders, groundHeightAt);
     } else if (Math.abs(this.speed) > 0.02) {
       // Gentle friction when empty
       this.speed *= Math.max(0, 1 - dt * 5);
@@ -125,11 +181,16 @@ export abstract class VehicleBase {
     this.updateVisuals(dt, input);
 
     if (this.isOccupied && camera) {
-      this.updateCamera(dt, camera, cameraView);
+      this.updateCamera(dt, camera, cameraView, cameraBlockers);
     }
   }
 
-  protected stepPhysics(dt: number, input: InputState, colliders: AABBCollider[]): void {
+  protected stepPhysics(
+    dt: number,
+    input: InputState,
+    colliders: AABBCollider[],
+    groundHeightAt?: (x: number, z: number) => number | null
+  ): void {
     const p = this.params;
     const prevSpeed = this.speed;
 
@@ -142,10 +203,10 @@ export abstract class VehicleBase {
       }
     } else if (input.forward > 0) {
       const rate = this.speed < 0 ? p.brakeDecel : p.accel;
-      this.speed = Math.min(p.maxSpeed, this.speed + rate * dt);
+      this.speed = Math.min(this.speed < 0 ? 0 : p.maxSpeed, this.speed + rate * dt);
     } else if (input.forward < 0) {
       const rate = this.speed > 0 ? p.brakeDecel : p.accel * 0.72;
-      this.speed = Math.max(-p.maxReverseSpeed, this.speed - rate * dt);
+      this.speed = Math.max(this.speed > 0 ? 0 : -p.maxReverseSpeed, this.speed - rate * dt);
     } else {
       if (Math.abs(this.speed) <= p.coastDecel * dt) {
         this.speed = 0;
@@ -173,6 +234,13 @@ export abstract class VehicleBase {
 
     resolveCircleCollisions(this.position, p.wheelBaseRadius, colliders);
 
+    // Stop/push back at non-walkable ground edges (e.g., coastal ocean)
+    if (groundHeightAt && groundHeightAt(this.position.x, this.position.z) === null) {
+      this.position.x = prevX;
+      this.position.z = prevZ;
+      this.speed = 0;
+    }
+
     // Damp speed if collided against a solid obstacle
     const actualMove = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
     const expectedMove = Math.abs(this.speed * dt);
@@ -192,7 +260,8 @@ export abstract class VehicleBase {
   protected updateCamera(
     dt: number,
     camera: THREE.PerspectiveCamera,
-    cameraView: CameraView
+    cameraView: CameraView,
+    blockers: readonly AABBCollider[]
   ): void {
     const p = this.params;
     const forwardX = -Math.sin(this.yaw);
@@ -241,7 +310,27 @@ export abstract class VehicleBase {
       this.camLook.lerp(targetLook, lerpFactor);
     }
 
-    camera.position.copy(this.camPos);
+    // Keep the chase camera on the vehicle side of walls and the porch roof.
+    const ray = this.cameraRay;
+    ray.origin.copy(this.position);
+    ray.origin.y += p.chaseLookHeight;
+    ray.direction.copy(this.camPos).sub(ray.origin);
+    const desiredDistance = ray.direction.length();
+    if (desiredDistance > 0.001) {
+      ray.direction.divideScalar(desiredDistance);
+      let clearDistance = desiredDistance;
+      for (const box of blockers) {
+        this.cameraBox.min.set(box.minX, box.minY ?? 0, box.minZ);
+        this.cameraBox.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
+        this.cameraBox.expandByScalar(0.18);
+        if (this.cameraBox.containsPoint(ray.origin)) continue;
+        const hit = ray.intersectBox(this.cameraBox, this.cameraHit);
+        if (hit) clearDistance = Math.min(clearDistance, Math.max(0, hit.distanceTo(ray.origin) - 0.05));
+      }
+      ray.at(clearDistance, camera.position);
+    } else {
+      camera.position.copy(this.camPos);
+    }
     camera.lookAt(this.camLook);
   }
 

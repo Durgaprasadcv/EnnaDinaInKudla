@@ -118,6 +118,8 @@ export const DEFAULT_HOUSE_LAYOUT: HouseLayoutSpec = {
     { id: 'bed', kind: 'bed', pos: [3.85, 0.05, -4.1], size: [2.1, 0.65, 2.0], yaw: 0, color: '#6b9080' },
     { id: 'nightstand', kind: 'table', pos: [2.35, 0.05, -4.95], size: [0.55, 0.55, 0.5], yaw: 0, color: '#8c6244' },
     { id: 'wardrobe', kind: 'wardrobe', pos: [4.95, 0.05, -1.6], size: [0.7, 2.1, 1.8], yaw: 0, color: '#6f4e37' },
+    // A runner leads through the open lane toward the door and key rack.
+    { id: 'entry_runner', kind: 'rug', pos: [-0.1, 0.06, 0.48], size: [0.86, 0.02, 3.15], yaw: 0, color: '#387971' },
     // Entry console below key hook
     { id: 'entry_console', kind: 'table', pos: [-1.65, 0.05, 1.98], size: [1.1, 0.78, 0.42], yaw: 0, color: '#8d6445' },
     // Plants

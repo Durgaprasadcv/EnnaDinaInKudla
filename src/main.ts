@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import './ui/styles.css';
-import { CONFIG } from './core/config';
 import { GameStore } from './core/events';
+import { CONFIG } from './core/config';
+import { GameAudio } from './core/audio';
+import { TIME_OF_DAY, TIME_ORDER, applyTimeOfDay } from './core/timeOfDay';
 import { InputManager } from './core/input';
-import type { AABBCollider, VehicleId } from './core/types';
+import type { AABBCollider, InputState, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
-import { buildHouse } from './world/buildHouse';
-import { buildNeighborhood } from './world/buildNeighborhood';
+import { buildWorld } from './world/buildWorld';
 import { PlayerController } from './player/playerController';
 import { InteractionSystem } from './player/interaction';
 import { KeysManager } from './items/keysManager';
@@ -14,6 +15,19 @@ import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
+
+declare global {
+  interface Window {
+    __game?: {
+      store: GameStore;
+      player: PlayerController;
+      car: CarController;
+      bike: BikeController;
+      keysManager: KeysManager;
+      interaction: InteractionSystem;
+    };
+  }
+}
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -57,20 +71,43 @@ function bootstrap(): void {
 
   // Core systems
   const store = new GameStore();
-  const input = new InputManager(canvas);
-  const hud = new Hud(hudRoot);
+  let hasStarted = false;
+  const audio = new GameAudio();
+  let timeIndex = TIME_ORDER.indexOf('noon');
+
+  const pauseGame = (): void => {
+    store.setPaused(true);
+    audio.pause();
+    input.clearAll();
+    input.exitPointerLock();
+  };
+
+  const input = new InputManager(canvas, {
+    onEscape: () => pauseGame(),
+    onFocusLost: () => pauseGame(),
+    onPointerLockLost: () => pauseGame(),
+  });
+
+  const resumeGame = (): void => {
+    hasStarted = true;
+    store.setPaused(false);
+    input.clearAll();
+    audio.start(); // needs this click as the user gesture
+    // Request pointer lock if possible; if refused, click-and-drag fallback still works.
+    input.requestPointerLock();
+  };
 
   // World
-  const house = buildHouse(DEFAULT_HOUSE_LAYOUT);
-  const neighborhood = buildNeighborhood();
+  const { house, neighborhood, snapshot: world } = buildWorld(DEFAULT_HOUSE_LAYOUT);
   scene.add(neighborhood.group);
   scene.add(house.group);
-
-  const staticColliders: AABBCollider[] = [...house.colliders, ...neighborhood.colliders];
+  const lights = { scene, sun, hemi, renderer };
+  applyTimeOfDay(TIME_ORDER[timeIndex], lights);
+  const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
 
   // Player & Interaction
   const player = new PlayerController(
-    DEFAULT_HOUSE_LAYOUT.anchors.chairSeat,
+    world.anchors.chairSeat,
     house.chairStandPosition
   );
   scene.add(player.avatar);
@@ -84,8 +121,8 @@ function bootstrap(): void {
   }
 
   // Vehicles parked on driveway
-  const car = new CarController(DEFAULT_HOUSE_LAYOUT.anchors.carSpawn);
-  const bike = new BikeController(DEFAULT_HOUSE_LAYOUT.anchors.bikeSpawn);
+  const car = new CarController(world.anchors.carSpawn);
+  const bike = new BikeController(world.anchors.bikeSpawn);
   const vehicles: Record<VehicleId, VehicleBase> = { car, bike };
   scene.add(car.group);
   scene.add(bike.group);
@@ -95,9 +132,9 @@ function bootstrap(): void {
     id: 'computer_chair',
     kind: 'chair',
     position: {
-      x: DEFAULT_HOUSE_LAYOUT.anchors.chairSeat.pos[0],
+      x: world.anchors.chairSeat.pos[0],
       y: 0.9,
-      z: DEFAULT_HOUSE_LAYOUT.anchors.chairSeat.pos[2],
+      z: world.anchors.chairSeat.pos[2],
     },
     radius: 2.3,
     getPrompt: () => 'E — Sit at computer',
@@ -116,7 +153,7 @@ function bootstrap(): void {
     interaction.register({
       id: `vehicle_${id}`,
       kind: id === 'car' ? 'vehicle_car' : 'vehicle_bike',
-      position: vehicle.position, // live Vector3 reference
+      position: vehicle.position,
       radius: id === 'car' ? 3.4 : 2.9,
       getPrompt: () => {
         if (store.heldKey === id) {
@@ -135,7 +172,7 @@ function bootstrap(): void {
           );
           return;
         }
-        input.exitPointerLock();
+        // Keep pointer lock active when mounting so driving never triggers a pause.
         player.setAvatarVisible(false);
         vehicle.enter();
         store.setMode(id === 'car' ? 'DRIVING_CAR' : 'RIDING_BIKE');
@@ -148,21 +185,45 @@ function bootstrap(): void {
     });
   }
 
-  // Click canvas requests pointer lock for desk look or walking mouse orbit
-  canvas.addEventListener('click', () => {
-    if (store.mode === 'WALKING' || store.mode === 'SEATED_AT_DESK') {
-      input.requestPointerLock();
-    }
-  });
+  // Dev-only automated QA handle (stripped in production builds)
+  if (import.meta.env.DEV) {
+    window.__game = { store, player, car, bike, keysManager, interaction };
+  }
+
+  const idleInput: InputState = {
+    forward: 0,
+    turn: 0,
+    sprint: false,
+    handbrake: false,
+    interactPressed: false,
+    standPressed: false,
+    exitPressed: false,
+    cameraTogglePressed: false,
+    resetPressed: false,
+    timeCyclePressed: false,
+    mutePressed: false,
+    hornPressed: false,
+    lookDeltaX: 0,
+    lookDeltaY: 0,
+    pointerLocked: false,
+    paused: true,
+  };
 
   const resetAll = (): void => {
+    input.exitPointerLock();
+    input.clearAll();
     car.reset();
     bike.reset();
     keysManager.reset();
     player.resetToDesk();
+    player.updateSeated(0, 0, idleInput, camera);
     store.setMode('SEATED_AT_DESK');
+    store.cameraView = 'chase';
     store.speedKmh = 0;
+    store.prompt = null;
     store.showNotice('Reset to computer desk');
+    hasStarted = false;
+    store.setPaused(true);
   };
 
   const getActiveVehicle = (): VehicleBase | null => {
@@ -184,8 +245,8 @@ function bootstrap(): void {
   };
   window.addEventListener('resize', handleResize);
 
-  // Welcome notice
-  store.showNotice('Press E or Space to stand up from your desk', 4.5);
+  // Set initial seated camera frame before first click
+  player.updateSeated(0.016, 0, idleInput, camera);
 
   let lastTime = performance.now();
   let elapsed = 0;
@@ -194,95 +255,130 @@ function bootstrap(): void {
     requestAnimationFrame(tick);
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
-    elapsed += dt;
 
-    const inputState = input.sample();
-    store.tick(dt);
+    // Snapshot mode and pause state at the start of the frame
+    const modeSnapshot = store.mode;
+    const pausedSnapshot = store.paused;
+    const inputState = input.sample(modeSnapshot, pausedSnapshot);
 
+    // Handle global reset (R) BEFORE the pause gate
     if (inputState.resetPressed) {
       resetAll();
     }
-
-    house.update(elapsed);
-    neighborhood.update(elapsed);
-    keysManager.update(elapsed);
-    player.setHeldKey(store.heldKey);
-
-    const activeVehicle = getActiveVehicle();
-    let prompt: string | null = null;
-    let speedKmh = 0;
-
-    if (store.mode === 'SEATED_AT_DESK') {
-      player.updateSeated(dt, elapsed, inputState, camera);
-      if (!player.isTransitioning()) {
-        prompt = 'E / Space — Stand up from computer';
-        if (inputState.interactPressed || inputState.standPressed) {
-          player.beginStandUp(staticColliders, () => {
-            store.setMode('WALKING');
-            store.showNotice('Grab Car (red) or Bike (blue) keys by the front door!');
-          });
-        }
-      }
-      car.update(dt, null, staticColliders);
-      bike.update(dt, null, staticColliders);
-    } else if (store.mode === 'WALKING') {
-      const walkColliders = [
-        ...staticColliders,
-        car.getCollider(),
-        bike.getCollider(),
-      ];
-      player.updateWalking(dt, inputState, walkColliders, camera);
-
-      const target = interaction.update(player.position, camera, !player.isTransitioning());
-      if (target) {
-        prompt = target.getPrompt();
-        if (inputState.interactPressed && !player.isTransitioning()) {
-          interaction.tryInteract();
-        }
-      }
-
-      car.update(dt, null, staticColliders);
-      bike.update(dt, null, staticColliders);
-    } else if (activeVehicle) {
-      if (inputState.cameraTogglePressed) {
-        store.toggleCameraView();
-      }
-
-      const driveColliders = [
-        ...staticColliders,
-        getOtherVehicleCollider(activeVehicle.id),
-      ];
-      activeVehicle.update(dt, inputState, driveColliders, camera, store.cameraView);
-      const other = activeVehicle.id === 'car' ? bike : car;
-      other.update(dt, null, staticColliders);
-
-      speedKmh = activeVehicle.getSpeedKmh();
-      if (activeVehicle.canExit()) {
-        prompt = `E / F — Exit ${activeVehicle.displayName}`;
-        if (inputState.exitPressed) {
-          const exitSpot = activeVehicle.getExitPosition([
-            ...staticColliders,
-            getOtherVehicleCollider(activeVehicle.id),
-          ]);
-          activeVehicle.exit();
-          player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
-          store.setMode('WALKING');
-          store.showNotice(`Exited ${activeVehicle.displayName}`);
-        }
-      } else {
-        prompt = `Slow below ${Math.round(CONFIG.exit.maxSpeedMs * 3.6)} km/h to exit`;
-        if (inputState.exitPressed) {
-          store.showNotice('Hold S or Space to slow down before exiting!');
-        }
-      }
+    // Mute (M) also works while paused
+    if (inputState.mutePressed) {
+      store.showNotice(audio.toggleMute() ? 'Sound off (M)' : 'Sound on (M)');
     }
 
-    store.speedKmh = speedKmh;
-    store.prompt = prompt;
+    if (!store.paused) {
+      elapsed += dt;
+      store.tick(dt);
 
-    const mapPos = activeVehicle ? activeVehicle.position : player.position;
-    const mapYaw = activeVehicle ? activeVehicle.yaw : player.yaw;
+      if (inputState.timeCyclePressed) {
+        timeIndex = (timeIndex + 1) % TIME_ORDER.length;
+        applyTimeOfDay(TIME_ORDER[timeIndex], lights);
+        store.showNotice(`${TIME_OF_DAY[TIME_ORDER[timeIndex]].label} (T for next)`);
+      }
 
+      const mounted = modeSnapshot === 'DRIVING_CAR' ? car : modeSnapshot === 'RIDING_BIKE' ? bike : null;
+      if (mounted && inputState.hornPressed) audio.horn(mounted.id);
+      const here = mounted ? mounted.position : player.position;
+      const seaNear = Math.min(1, Math.max(0, 1 - (here.x - CONFIG.world.oceanEdgeX) / 45));
+      audio.update(
+        mounted ? mounted.id : null,
+        mounted ? Math.min(1, Math.abs(mounted.speed) / CONFIG[mounted.id].maxSpeed) : 0,
+        seaNear,
+        TIME_ORDER[timeIndex] === 'night'
+      );
+      house.update(elapsed);
+      neighborhood.update(elapsed);
+      keysManager.update(elapsed);
+      player.setHeldKey(store.heldKey);
+
+      const activeVehicle =
+        modeSnapshot === 'DRIVING_CAR'
+          ? car
+          : modeSnapshot === 'RIDING_BIKE'
+            ? bike
+            : null;
+      let prompt: string | null = null;
+      let speedKmh = 0;
+
+      if (modeSnapshot === 'SEATED_AT_DESK') {
+        player.updateSeated(dt, elapsed, inputState, camera);
+        if (!player.isTransitioning()) {
+          prompt = 'E / Space — Stand up from computer';
+          if (inputState.standPressed) {
+            player.beginStandUp(world, () => {
+              store.setMode('WALKING');
+              store.showNotice('Grab Car (red) or Bike (blue) keys by the front door!');
+            });
+          }
+        }
+        car.update(dt, null, world.solidColliders as AABBCollider[]);
+        bike.update(dt, null, world.solidColliders as AABBCollider[]);
+      } else if (modeSnapshot === 'WALKING') {
+        const vehicleColliders = [car.getCollider(), bike.getCollider()];
+        player.updateWalking(dt, inputState, world, vehicleColliders, camera);
+
+        const target = interaction.update(player.position, camera, !player.isTransitioning(), world.cameraBlockers);
+        if (target) {
+          prompt = target.getPrompt();
+          if (inputState.interactPressed && !player.isTransitioning()) {
+            interaction.tryInteract();
+          }
+        }
+
+        car.update(dt, null, world.solidColliders as AABBCollider[]);
+        bike.update(dt, null, world.solidColliders as AABBCollider[]);
+      } else if (activeVehicle) {
+        if (inputState.cameraTogglePressed) {
+          store.toggleCameraView();
+        }
+
+        const otherCollider = getOtherVehicleCollider(activeVehicle.id);
+        const driveColliders = [...world.solidColliders, otherCollider];
+        activeVehicle.update(
+          dt,
+          inputState,
+          driveColliders,
+          camera,
+          store.cameraView,
+          world.groundHeightAt,
+          world.cameraBlockers
+        );
+        const other = activeVehicle.id === 'car' ? bike : car;
+        other.update(dt, null, world.solidColliders as AABBCollider[]);
+
+        speedKmh = activeVehicle.getSpeedKmh();
+        if (activeVehicle.canExit()) {
+          prompt = `E / F — Exit ${activeVehicle.displayName}`;
+          if (inputState.exitPressed) {
+            const exitSpot = activeVehicle.getExitPosition(world, otherCollider);
+            if (!exitSpot) {
+              store.showNotice('No room to exit. Move the vehicle.');
+            } else {
+              activeVehicle.exit();
+              player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
+              store.setMode('WALKING');
+              store.showNotice(`Exited ${activeVehicle.displayName}. Swap keys at the hook to take the other vehicle.`);
+            }
+          }
+        } else {
+          prompt = 'Slow down to exit';
+          if (inputState.exitPressed) {
+            store.showNotice('Slow down to exit');
+          }
+        }
+      }
+
+      store.speedKmh = speedKmh;
+      store.prompt = prompt;
+    }
+
+    const activeVeh = getActiveVehicle();
+    const mapPos = activeVeh ? activeVeh.position : player.position;
+    const mapYaw = activeVeh ? activeVeh.yaw : player.yaw;
     hud.update(
       {
         mode: store.mode,
@@ -291,18 +387,15 @@ function bootstrap(): void {
         notice: store.notice,
         speedKmh: store.speedKmh,
         cameraView: store.cameraView,
-        pointerLocked: inputState.pointerLocked,
-        playerX: mapPos.x,
-        playerZ: mapPos.z,
-        playerYaw: mapYaw,
-      },
-      {
+        pointerLocked: input.isPointerLocked(),
+        paused: store.paused,
         playerX: mapPos.x,
         playerZ: mapPos.z,
         playerYaw: mapYaw,
         carPos: { x: car.position.x, y: car.position.y, z: car.position.z },
         bikePos: { x: bike.position.x, y: bike.position.y, z: bike.position.z },
-      }
+      },
+      hasStarted
     );
 
     renderer.render(scene, camera);
