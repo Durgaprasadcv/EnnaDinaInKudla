@@ -122,9 +122,11 @@ export abstract class VehicleBase {
     };
   }
 
+  /** Where someone gets out: the driver on their own side first, a passenger on the other side first. */
   getExitPosition(
     world: WorldSnapshot,
-    otherVehicles: readonly AABBCollider[]
+    otherVehicles: readonly AABBCollider[],
+    passenger = false
   ): { x: number; y: number; z: number; yaw: number } | null {
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
@@ -133,7 +135,8 @@ export abstract class VehicleBase {
     const side = CONFIG.exit.sideOffset;
     const rear = CONFIG.exit.rearOffset;
 
-    // Order from FINAL_PLAN §3: 1.8 m left -> 1.8 m right -> 2.8 m behind.
+    // 1.8 m to the driver's side -> 1.8 m to the other side -> 2.8 m behind. The driver's side is where
+    // the seat is: right in the right-hand-drive Jimny and friend's car; the scooter has no side, so left (its stand).
     // Start each sweep at the vehicle's corresponding door/dismount edge.
     const halfWidth = this.id === 'bike' ? 0.3 : 0.95;
     const halfLength = { car: 2.05, bike: 1.05, friend: 2.37 }[this.id];
@@ -157,6 +160,8 @@ export abstract class VehicleBase {
         endZ: this.position.z - forwardZ * rear,
       },
     ];
+    const driverRight = this.params.fpOffset.x > 0;
+    if (driverRight !== passenger) candidates.unshift(candidates.splice(1, 1)[0]); // right side first
 
     const sweepColliders: AABBCollider[] = [...world.solidColliders, ...otherVehicles];
     const landingColliders: AABBCollider[] = [...sweepColliders, this.getCollider()];

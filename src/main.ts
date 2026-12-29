@@ -729,7 +729,7 @@ function bootstrap(map: MapWorld | null): void {
           const aboard = friendRide === activeVehicle.id;
           if (aboard || friendNear(activeVehicle)) prompt += aboard ? '  •  G — Drop off friend' : '  •  G — Pick up friend';
           if (inputState.passengerPressed && aboard) {
-            const spot = activeVehicle.getExitPosition(groundWorld, others);
+            const spot = activeVehicle.getExitPosition(groundWorld, others, true); // the friend uses the passenger side
             if (spot) {
               activeVehicle.swingDoor(spot.x, spot.z);
               friend.getOut(spot.x, spot.y, spot.z);
