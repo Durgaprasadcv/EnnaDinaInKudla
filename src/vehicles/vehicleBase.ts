@@ -1,0 +1,252 @@
+import * as THREE from 'three';
+import type { AABBCollider, Anchor, CameraView, InputState, VehicleId } from '../core/types';
+import { CONFIG } from '../core/config';
+import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
+
+export interface VehicleParams {
+  maxSpeed: number;
+  maxReverseSpeed: number;
+  accel: number;
+  brakeDecel: number;
+  coastDecel: number;
+  handbrakeDecel: number;
+  turnRate: number;
+  wheelBaseRadius: number;
+  chaseDistance: number;
+  chaseHeight: number;
+  chaseLookAhead: number;
+  chaseLookHeight: number;
+  fpOffset: { x: number; y: number; z: number };
+}
+
+export abstract class VehicleBase {
+  abstract readonly id: VehicleId;
+  abstract readonly displayName: string;
+  readonly group = new THREE.Group();
+  readonly bodyTilt = new THREE.Group();
+
+  readonly position = new THREE.Vector3();
+  yaw = 0;
+  speed = 0;
+  steerAngle = 0;
+  isOccupied = false;
+
+  protected spawnAnchor: Anchor;
+  protected params: VehicleParams;
+  private camPos = new THREE.Vector3();
+  private camLook = new THREE.Vector3();
+  private initializedCam = false;
+
+  constructor(spawnAnchor: Anchor, params: VehicleParams) {
+    this.spawnAnchor = spawnAnchor;
+    this.params = params;
+    this.group.add(this.bodyTilt);
+    this.reset();
+  }
+
+  reset(): void {
+    this.position.set(this.spawnAnchor.pos[0], this.spawnAnchor.pos[1], this.spawnAnchor.pos[2]);
+    this.yaw = this.spawnAnchor.yaw;
+    this.speed = 0;
+    this.steerAngle = 0;
+    this.isOccupied = false;
+    this.initializedCam = false;
+    this.syncTransform();
+  }
+
+  getSpeedKmh(): number {
+    return Math.abs(this.speed) * 3.6;
+  }
+
+  canExit(): boolean {
+    return Math.abs(this.speed) <= CONFIG.exit.maxSpeedMs;
+  }
+
+  getCollider(): AABBCollider {
+    const r = this.params.wheelBaseRadius * 0.9;
+    return {
+      id: `vehicle_${this.id}`,
+      minX: this.position.x - r,
+      maxX: this.position.x + r,
+      minZ: this.position.z - r,
+      maxZ: this.position.z + r,
+    };
+  }
+
+  getExitPosition(colliders: AABBCollider[]): { x: number; y: number; z: number; yaw: number } {
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
+    const forwardX = -Math.sin(this.yaw);
+    const forwardZ = -Math.cos(this.yaw);
+    const dist = CONFIG.exit.sideOffset;
+
+    const candidates = [
+      { x: this.position.x - rightX * dist, z: this.position.z - rightZ * dist }, // driver left
+      { x: this.position.x + rightX * dist, z: this.position.z + rightZ * dist }, // right fallback
+      { x: this.position.x - forwardX * 2.8, z: this.position.z - forwardZ * 2.8 }, // behind fallback
+    ];
+
+    for (const c of candidates) {
+      if (!isCircleBlocked(c.x, c.z, CONFIG.player.radius + 0.05, colliders)) {
+        return { x: c.x, y: CONFIG.world.groundY, z: c.z, yaw: this.yaw };
+      }
+    }
+    return { x: candidates[0].x, y: CONFIG.world.groundY, z: candidates[0].z, yaw: this.yaw };
+  }
+
+  enter(): void {
+    this.isOccupied = true;
+    this.initializedCam = false;
+    this.onEnter();
+  }
+
+  exit(): void {
+    this.isOccupied = false;
+    this.speed = 0;
+    this.steerAngle = 0;
+    this.onExit();
+  }
+
+  update(
+    dt: number,
+    input: InputState | null,
+    colliders: AABBCollider[],
+    camera?: THREE.PerspectiveCamera,
+    cameraView: CameraView = 'chase'
+  ): void {
+    if (this.isOccupied && input) {
+      this.stepPhysics(dt, input, colliders);
+    } else if (Math.abs(this.speed) > 0.02) {
+      // Gentle friction when empty
+      this.speed *= Math.max(0, 1 - dt * 5);
+    }
+
+    this.syncTransform();
+    this.updateVisuals(dt, input);
+
+    if (this.isOccupied && camera) {
+      this.updateCamera(dt, camera, cameraView);
+    }
+  }
+
+  protected stepPhysics(dt: number, input: InputState, colliders: AABBCollider[]): void {
+    const p = this.params;
+    const prevSpeed = this.speed;
+
+    // Longitudinal acceleration / braking / reverse
+    if (input.handbrake) {
+      if (Math.abs(this.speed) <= p.handbrakeDecel * dt) {
+        this.speed = 0;
+      } else {
+        this.speed -= Math.sign(this.speed) * p.handbrakeDecel * dt;
+      }
+    } else if (input.forward > 0) {
+      const rate = this.speed < 0 ? p.brakeDecel : p.accel;
+      this.speed = Math.min(p.maxSpeed, this.speed + rate * dt);
+    } else if (input.forward < 0) {
+      const rate = this.speed > 0 ? p.brakeDecel : p.accel * 0.72;
+      this.speed = Math.max(-p.maxReverseSpeed, this.speed - rate * dt);
+    } else {
+      if (Math.abs(this.speed) <= p.coastDecel * dt) {
+        this.speed = 0;
+      } else {
+        this.speed -= Math.sign(this.speed) * p.coastDecel * dt;
+      }
+    }
+
+    // Smooth steering angle
+    const targetSteer = input.turn;
+    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8.5);
+
+    // Steering effectiveness scales naturally with speed (no spinning in place)
+    const speedNorm = Math.min(1, Math.abs(this.speed) / 4.5);
+    const reverseSign = this.speed >= -0.05 ? 1 : -1;
+    this.yaw += this.steerAngle * p.turnRate * speedNorm * reverseSign * dt;
+
+    // Advance along unified forward vector (-Z when yaw = 0)
+    const forwardX = -Math.sin(this.yaw);
+    const forwardZ = -Math.cos(this.yaw);
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
+    this.position.x += forwardX * this.speed * dt;
+    this.position.z += forwardZ * this.speed * dt;
+
+    resolveCircleCollisions(this.position, p.wheelBaseRadius, colliders);
+
+    // Damp speed if collided against a solid obstacle
+    const actualMove = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
+    const expectedMove = Math.abs(this.speed * dt);
+    if (expectedMove > 0.02 && actualMove < expectedMove * 0.5) {
+      this.speed *= 0.35;
+    }
+
+    const accelNow = (this.speed - prevSpeed) / Math.max(dt, 0.001);
+    this.onDynamics(accelNow, speedNorm, dt);
+  }
+
+  protected syncTransform(): void {
+    this.group.position.copy(this.position);
+    this.group.rotation.y = this.yaw;
+  }
+
+  protected updateCamera(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    cameraView: CameraView
+  ): void {
+    const p = this.params;
+    const forwardX = -Math.sin(this.yaw);
+    const forwardZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
+
+    if (cameraView === 'first_person') {
+      const ox = p.fpOffset.x;
+      const oy = p.fpOffset.y;
+      const oz = p.fpOffset.z;
+      camera.position.set(
+        this.position.x + rightX * ox - forwardX * oz,
+        this.position.y + oy,
+        this.position.z + rightZ * ox - forwardZ * oz
+      );
+      camera.lookAt(
+        camera.position.x + forwardX * 20,
+        camera.position.y - 0.12,
+        camera.position.z + forwardZ * 20
+      );
+      this.initializedCam = false;
+      return;
+    }
+
+    // Third-person chase camera with smooth lag
+    const speedExtra = Math.min(1.3, Math.abs(this.speed) * 0.045);
+    const targetPos = new THREE.Vector3(
+      this.position.x - forwardX * (p.chaseDistance + speedExtra),
+      this.position.y + p.chaseHeight,
+      this.position.z - forwardZ * (p.chaseDistance + speedExtra)
+    );
+    const targetLook = new THREE.Vector3(
+      this.position.x + forwardX * p.chaseLookAhead,
+      this.position.y + p.chaseLookHeight,
+      this.position.z + forwardZ * p.chaseLookAhead
+    );
+
+    if (!this.initializedCam) {
+      this.camPos.copy(targetPos);
+      this.camLook.copy(targetLook);
+      this.initializedCam = true;
+    } else {
+      const lerpFactor = 1 - Math.exp(-dt * 8.5);
+      this.camPos.lerp(targetPos, lerpFactor);
+      this.camLook.lerp(targetLook, lerpFactor);
+    }
+
+    camera.position.copy(this.camPos);
+    camera.lookAt(this.camLook);
+  }
+
+  protected onEnter(): void {}
+  protected onExit(): void {}
+  protected onDynamics(_accel: number, _speedNorm: number, _dt: number): void {}
+  protected abstract updateVisuals(dt: number, input: InputState | null): void;
+}

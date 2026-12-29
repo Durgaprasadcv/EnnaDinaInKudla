@@ -1,0 +1,321 @@
+import * as THREE from 'three';
+import type { AABBCollider } from '../core/types';
+import { CONFIG } from '../core/config';
+
+export interface NeighborhoodBuildResult {
+  group: THREE.Group;
+  colliders: AABBCollider[];
+  update: (time: number) => void;
+}
+
+function addSimpleBox(
+  parent: THREE.Object3D,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  color: string,
+  opts?: { castShadow?: boolean; receiveShadow?: boolean; roughness?: number }
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color, roughness: opts?.roughness ?? 0.86 })
+  );
+  mesh.position.set(x, y, z);
+  mesh.castShadow = opts?.castShadow ?? true;
+  mesh.receiveShadow = opts?.receiveShadow ?? true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function createCoconutPalm(x: number, z: number, height: number, seed: number): { group: THREE.Group; crown: THREE.Group } {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#8d6e53', roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: '#3b7d3e', roughness: 0.78 });
+
+  const leanX = Math.sin(seed * 3.1) * 0.65;
+  const leanZ = Math.cos(seed * 2.3) * 0.65;
+
+  const segments = 5;
+  for (let i = 0; i < segments; i++) {
+    const t = i / segments;
+    const segH = height / segments;
+    const rBot = 0.24 - t * 0.08;
+    const rTop = 0.22 - (t + 1 / segments) * 0.08;
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segH + 0.08, 7), trunkMat);
+    seg.position.set(leanX * t, segH * (i + 0.5), leanZ * t);
+    seg.castShadow = true;
+    group.add(seg);
+  }
+
+  const crown = new THREE.Group();
+  crown.position.set(leanX, height, leanZ);
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 7) * Math.PI * 2 + seed;
+    const frond = new THREE.Group();
+    frond.rotation.y = angle;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.07, 2.8), leafMat);
+    blade.position.set(0, -0.18, 1.35);
+    blade.rotation.x = 0.28;
+    blade.castShadow = true;
+    frond.add(blade);
+    crown.add(frond);
+  }
+  group.add(crown);
+
+  return { group, crown };
+}
+
+function createNeighborHouse(
+  x: number,
+  z: number,
+  w: number,
+  d: number,
+  h: number,
+  wallColor: string,
+  roofColor: string,
+  yaw: number
+): THREE.Group {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = yaw;
+
+  addSimpleBox(g, w, h, d, 0, h / 2, 0, wallColor);
+
+  // Mangalore-tile pitched roof
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(Math.max(w, d) * 0.78, 2.2, 4),
+    new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.78 })
+  );
+  roof.rotation.y = Math.PI / 4;
+  roof.position.set(0, h + 1.05, 0);
+  roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  g.add(roof);
+
+  // Door & windows accent
+  addSimpleBox(g, 1.3, 2.0, 0.08, 0, 1.0, d / 2 + 0.02, '#69432a', { castShadow: false });
+  addSimpleBox(g, 1.1, 1.0, 0.08, -w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false });
+  addSimpleBox(g, 1.1, 1.0, 0.08, w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false });
+
+  return g;
+}
+
+export function buildNeighborhood(): NeighborhoodBuildResult {
+  const group = new THREE.Group();
+  group.name = 'neighborhood';
+  const colliders: AABBCollider[] = [];
+  const palmCrowns: Array<{ crown: THREE.Group; phase: number }> = [];
+
+  const { roadCenterSouthZ, roadCenterNorthZ, roadCenterEastX, roadCenterWestX, roadWidth } =
+    CONFIG.neighborhood;
+
+  // Main lush terrain ground
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(240, 240),
+    new THREE.MeshStandardMaterial({ color: '#7ea862', roughness: 0.96 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.02;
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  // Coastal Kudla beach + Arabian Sea strip on the far west side
+  const sand = new THREE.Mesh(
+    new THREE.PlaneGeometry(36, 240),
+    new THREE.MeshStandardMaterial({ color: '#e4cfa2', roughness: 0.95 })
+  );
+  sand.rotation.x = -Math.PI / 2;
+  sand.position.set(-88, -0.01, 0);
+  sand.receiveShadow = true;
+  group.add(sand);
+
+  const sea = new THREE.Mesh(
+    new THREE.PlaneGeometry(90, 240),
+    new THREE.MeshStandardMaterial({ color: '#2b82a8', roughness: 0.25, metalness: 0.15 })
+  );
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set(-148, -0.06, 0);
+  group.add(sea);
+
+  // Asphalt road loop (south, north, east, west)
+  const asphaltColor = '#43484f';
+  const southLen = roadCenterEastX - roadCenterWestX + roadWidth;
+  const sideLen = roadCenterSouthZ - roadCenterNorthZ + roadWidth;
+  const centerX = (roadCenterEastX + roadCenterWestX) / 2;
+  const centerZ = (roadCenterSouthZ + roadCenterNorthZ) / 2;
+
+  // South straight
+  addSimpleBox(group, southLen, 0.04, roadWidth, centerX, 0.0, roadCenterSouthZ, asphaltColor, {
+    castShadow: false,
+    roughness: 0.92,
+  });
+  // North straight
+  addSimpleBox(group, southLen, 0.04, roadWidth, centerX, 0.0, roadCenterNorthZ, asphaltColor, {
+    castShadow: false,
+    roughness: 0.92,
+  });
+  // East straight
+  addSimpleBox(group, roadWidth, 0.04, sideLen, roadCenterEastX, 0.0, centerZ, asphaltColor, {
+    castShadow: false,
+    roughness: 0.92,
+  });
+  // West straight
+  addSimpleBox(group, roadWidth, 0.04, sideLen, roadCenterWestX, 0.0, centerZ, asphaltColor, {
+    castShadow: false,
+    roughness: 0.92,
+  });
+
+  // Dashed yellow road centerlines
+  const stripeMat = new THREE.MeshBasicMaterial({ color: '#f3c65f' });
+  for (let x = roadCenterWestX + 6; x <= roadCenterEastX - 6; x += 6) {
+    const s1 = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.2), stripeMat);
+    s1.rotation.x = -Math.PI / 2;
+    s1.position.set(x, 0.025, roadCenterSouthZ);
+    group.add(s1);
+
+    const s2 = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.2), stripeMat);
+    s2.rotation.x = -Math.PI / 2;
+    s2.position.set(x, 0.025, roadCenterNorthZ);
+    group.add(s2);
+  }
+  for (let z = roadCenterNorthZ + 6; z <= roadCenterSouthZ - 6; z += 6) {
+    const s1 = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 2.8), stripeMat);
+    s1.rotation.x = -Math.PI / 2;
+    s1.position.set(roadCenterEastX, 0.025, z);
+    group.add(s1);
+
+    const s2 = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 2.8), stripeMat);
+    s2.rotation.x = -Math.PI / 2;
+    s2.position.set(roadCenterWestX, 0.025, z);
+    group.add(s2);
+  }
+
+  // Driveway connecting front porch directly to the south road
+  addSimpleBox(group, 10.6, 0.04, 11.4, 0, 0.005, 8.8, '#b9b4aa', { castShadow: false, roughness: 0.92 });
+
+  // Low Kudla laterite compound walls around player's plot (wide 10.8m open driveway gate at front!)
+  const wallColor = '#a6573b';
+  const addCompoundWall = (id: string, cx: number, cz: number, w: number, d: number): void => {
+    addSimpleBox(group, w, 1.15, d, cx, 0.575, cz, wallColor);
+    colliders.push({
+      id,
+      minX: cx - w / 2,
+      maxX: cx + w / 2,
+      minZ: cz - d / 2,
+      maxZ: cz + d / 2,
+      maxY: 1.15,
+    });
+  };
+  addCompoundWall('yard_back', 0, -9.8, 19.6, 0.36);
+  addCompoundWall('yard_left', -9.8, 1.4, 0.36, 22.8);
+  addCompoundWall('yard_right', 9.8, 1.4, 0.36, 22.8);
+  // Front wall split around wide driveway gate (-5.4 to +5.4)
+  addCompoundWall('yard_front_left', -7.6, 12.6, 4.4, 0.36);
+  addCompoundWall('yard_front_right', 7.6, 12.6, 4.4, 0.36);
+  // Gate pillars
+  addSimpleBox(group, 0.65, 1.55, 0.65, -5.4, 0.775, 12.6, '#d8c7b2');
+  addSimpleBox(group, 0.65, 1.55, 0.65, 5.4, 0.775, 12.6, '#d8c7b2');
+
+  // Neighboring Kudla houses around the loop
+  const neighbors: Array<[number, number, number, number, number, string, string, number]> = [
+    [-26, 2.5, 9, 7, 3.6, '#f6e4c1', '#a8432d', 0],
+    [-40, -14, 10, 8, 4.0, '#dceef2', '#9c3e2a', Math.PI / 2],
+    [26, 2.5, 9.5, 7.5, 3.8, '#f5d7cb', '#ad4b32', 0],
+    [34, -22, 11, 8, 4.2, '#ede9d5', '#993d28', -Math.PI / 2],
+    [-16, -26, 9, 7, 3.7, '#e7ecd8', '#aa4630', Math.PI],
+    [6, -26, 10.5, 7.5, 4.1, '#f7e6ce', '#b54c33', Math.PI],
+    [-32, 34, 10, 8, 4.0, '#f2e1cf', '#a6412b', Math.PI],
+    [0, 34, 11, 7.5, 3.9, '#dcebe7', '#9c3c29', Math.PI],
+    [32, 34, 9.5, 8, 3.8, '#f6dccd', '#b24b33', Math.PI],
+    [73, -12, 10, 8, 4.2, '#f0e7d5', '#a5402a', -Math.PI / 2],
+    [73, -28, 9, 7.5, 3.8, '#e3efe4', '#9e412c', -Math.PI / 2],
+    [0, -58, 12, 8.5, 4.3, '#f7e3c6', '#ad4730', 0],
+  ];
+
+  neighbors.forEach(([x, z, w, d, h, wc, rc, yaw], i) => {
+    group.add(createNeighborHouse(x, z, w, d, h, wc, rc, yaw));
+    const rotated = Math.abs(Math.sin(yaw)) > 0.7;
+    const cw = rotated ? d : w;
+    const cd = rotated ? w : d;
+    colliders.push({
+      id: `neighbor_${i}`,
+      minX: x - cw / 2,
+      maxX: x + cw / 2,
+      minZ: z - cd / 2,
+      maxZ: z + cd / 2,
+    });
+  });
+
+  // Mini park patch in the center-north inside loop
+  addSimpleBox(group, 16, 0.05, 11, -22, 0.0, -14, '#5fa352', { castShadow: false });
+  addSimpleBox(group, 2.2, 0.45, 0.55, -22, 0.225, -14, '#8d5b3c');
+
+  // Coconut palms around yard, roads, and coastal edge
+  const palmSpots: Array<[number, number, number]> = [
+    [-8.2, -7.8, 7.6],
+    [8.2, -7.4, 8.1],
+    [-8.4, 9.8, 7.2],
+    [8.4, 9.6, 8.4],
+    [-16, 10.5, 7.9],
+    [16, 10.5, 8.2],
+    [-46, 10.5, 9.0],
+    [46, 10.5, 8.6],
+    [-46, -32, 8.5],
+    [46, -32, 9.1],
+    [-68, 16, 8.4],
+    [-68, -6, 9.2],
+    [-68, -28, 7.8],
+    [-68, -46, 8.8],
+    [-18, -14, 7.5],
+    [-26, -14, 8.3],
+    [22, -14, 8.0],
+    [18, 28, 7.7],
+    [-18, 28, 8.1],
+    [66, 8, 8.4],
+  ];
+
+  palmSpots.forEach(([x, z, h], idx) => {
+    const { group: palm, crown } = createCoconutPalm(x, z, h, idx * 1.7 + 0.3);
+    group.add(palm);
+    palmCrowns.push({ crown, phase: idx * 0.9 });
+    colliders.push({
+      id: `palm_${idx}`,
+      minX: x - 0.35,
+      maxX: x + 0.35,
+      minZ: z - 0.35,
+      maxZ: z + 0.35,
+    });
+  });
+
+  // Streetlights along the loop
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#394048', metalness: 0.5, roughness: 0.45 });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: '#fff3c4' });
+  for (let x = -48; x <= 48; x += 24) {
+    for (const z of [roadCenterSouthZ + 5.8, roadCenterNorthZ - 5.8]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.2, 8), poleMat);
+      pole.position.set(x, 2.6, z);
+      pole.castShadow = true;
+      group.add(pole);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 10), bulbMat);
+      lamp.position.set(x, 5.25, z);
+      group.add(lamp);
+    }
+  }
+
+  return {
+    group,
+    colliders,
+    update: (time: number) => {
+      for (const entry of palmCrowns) {
+        entry.crown.rotation.z = Math.sin(time * 1.1 + entry.phase) * 0.045;
+        entry.crown.rotation.x = Math.cos(time * 0.9 + entry.phase) * 0.035;
+      }
+    },
+  };
+}

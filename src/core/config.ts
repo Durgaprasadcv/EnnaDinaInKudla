@@ -1,0 +1,68 @@
+export const CONFIG = {
+  world: {
+    floorY: 0.05,
+    groundY: 0,
+    boundsHalfSize: 92,
+  },
+  player: {
+    eyeHeightStanding: 1.65,
+    eyeHeightSeated: 1.18,
+    radius: 0.35,
+    walkSpeed: 4.3,
+    sprintSpeed: 6.8,
+    lookSensitivity: 0.0024,
+    seatedMaxYawOffset: Math.PI * 0.42,
+    seatedMaxPitch: Math.PI * 0.25,
+    transitionDuration: 0.65,
+    interactDistance: 2.8,
+    followDistance: 3.4,
+    followMinDistance: 0.9,
+    followPivotHeight: 1.42,
+    followDefaultPitch: 0.28,
+    followMinPitch: -0.22,
+    followMaxPitch: 0.72,
+    houseCeilingY: 2.95,
+  },
+  exit: {
+    maxSpeedMs: 4.2, // ~15 km/h
+    sideOffset: 1.9,
+  },
+  car: {
+    maxSpeed: 22,       // ~79 km/h
+    maxReverseSpeed: 8,
+    accel: 8.5,
+    brakeDecel: 16,
+    coastDecel: 5.5,
+    handbrakeDecel: 22,
+    turnRate: 1.65,
+    wheelBaseRadius: 1.45,
+    chaseDistance: 6.5,
+    chaseHeight: 2.6,
+    chaseLookAhead: 3.0,
+    chaseLookHeight: 1.0,
+    fpOffset: { x: -0.38, y: 1.18, z: 0.1 },
+  },
+  bike: {
+    maxSpeed: 26,       // ~94 km/h
+    maxReverseSpeed: 4.5,
+    accel: 14,
+    brakeDecel: 18,
+    coastDecel: 4.8,
+    handbrakeDecel: 24,
+    turnRate: 2.5,
+    maxLeanRad: 0.48,   // ~27.5 deg
+    wheelBaseRadius: 0.85,
+    chaseDistance: 4.6,
+    chaseHeight: 2.0,
+    chaseLookAhead: 2.6,
+    chaseLookHeight: 0.95,
+    fpOffset: { x: 0, y: 1.32, z: 0.15 },
+  },
+  neighborhood: {
+    roadCenterSouthZ: 18,
+    roadCenterNorthZ: -42,
+    roadCenterEastX: 56,
+    roadCenterWestX: -56,
+    roadWidth: 10,
+  },
+} as const;
