@@ -60,9 +60,5 @@ const SCRIPT: Record<string, string> = {
   onji: 'ಒಂಜಿ', nimisha: 'ನಿಮಿಷ', unthule: 'ಉಂತುಲೆ', bus: 'ಬಸ್', barpe: 'ಬರ್ಪೆ', poyi: 'ಪೋಯಿ',
 };
 
-/** Tulu in Kannada letters, or null when a word is not known (such as an English answer). */
-export function kannada(tulu: string): string | null {
-  const words = tulu.match(/[a-z]+/gi) ?? [];
-  if (!words.length || words.some((w) => !SCRIPT[w.toLowerCase()])) return null;
-  return tulu.replace(/[a-z]+/gi, (w) => SCRIPT[w.toLowerCase()]);
-}
+/** The hand-written Kannada spelling of one Tulu word from the lines above, if there is one. */
+export const scriptWord = (word: string): string | undefined => SCRIPT[word.toLowerCase()];

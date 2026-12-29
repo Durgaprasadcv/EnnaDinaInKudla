@@ -1,5 +1,5 @@
 import type { VehicleId } from './types';
-import { kannada } from '../world/talk';
+import { speechParts, toDevanagari, toKannada } from './tuluSpeech';
 
 export type Voice = 'man' | 'woman' | 'old man';
 const FEMALE = /heera|sapna|soumya|kavya|neerja|female/i;
@@ -77,25 +77,44 @@ export class GameAudio {
   }
 
   /**
-   * Speak a line after anything still being said. No device has a Tulu voice, so a Kannada one is the closest;
-   * failing that, an Indian English voice reads the English letters.
+   * Speak a line after anything still being said. No device has a Tulu voice: Tulu parts go to a Kannada voice
+   * in Kannada letters, or else a Hindi voice in Devanagari (every iPhone has one), and English parts to an
+   * Indian English voice. [Meanings] are not read out. Each character keeps a slightly different pitch.
    */
   say(text: string, who: Voice = 'man'): void {
     const speech = window.speechSynthesis;
     if (!speech || this.muted) return;
-    const speaks = (lang: string): SpeechSynthesisVoice[] => speech.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang));
-    const script = /[\u0C80-\u0CFF]/.test(text) ? text : kannada(text);
-    const local = script ? speaks('kn') : [];
-    const voices = local.length ? local : [...speaks('en-in'), ...speaks('hi')];
     const woman = who === 'woman';
-    const voice = voices.find((v) => FEMALE.test(v.name) === woman) ?? voices[0];
-    const line = new SpeechSynthesisUtterance(local.length ? script! : text);
-    if (voice) line.voice = voice;
-    line.lang = voice?.lang ?? 'en-IN';
-    const natural = !voice || FEMALE.test(voice.name) === woman; // otherwise bend the only voice there is
-    line.pitch = who === 'old man' ? 0.7 : natural ? 1 : woman ? 1.4 : 0.75;
-    line.rate = who === 'old man' ? 0.8 : 0.9;
-    speech.speak(line);
+    const all = speech.getVoices();
+    // Best voice for a language: the right gender, then the higher-quality downloads (Enhanced, Premium, Natural)
+    const best = (...langs: string[]): SpeechSynthesisVoice | undefined => {
+      const fits = all.filter((v) => langs.some((l) => v.lang.replace('_', '-').toLowerCase().startsWith(l)));
+      const score = (v: SpeechSynthesisVoice) => (FEMALE.test(v.name) === woman ? 2 : 0) + (/enhanced|premium|natural|neural|online/i.test(v.name) ? 1 : 0);
+      return fits.sort((x, y) => score(y) - score(x))[0];
+    };
+    const kn = best('kn'), hi = best('hi'), en = best('en-in') ?? best('en');
+    const parts = /[\u0C80-\u0CFF]/.test(text) ? [{ tulu: true, text }] : speechParts(text);
+    for (const part of parts) {
+      let voice = en, words = part.text, slower = 1;
+      if (part.tulu && (kn || hi)) {
+        const script = /[\u0C80-\u0CFF]/.test(part.text) ? part.text : toKannada(part.text);
+        voice = kn ?? hi;
+        words = kn ? script : toDevanagari(script);
+        slower = 0.92; // Tulu a touch slower, so each word comes through
+      }
+      const line = new SpeechSynthesisUtterance(words);
+      if (voice) line.voice = voice;
+      line.lang = voice?.lang ?? 'en-IN';
+      const natural = !voice || FEMALE.test(voice.name) === woman; // otherwise bend the only voice there is
+      line.pitch = (who === 'old man' ? 0.75 : natural ? 1 : woman ? 1.35 : 0.8) + this.pitchFor(who);
+      line.rate = (who === 'old man' ? 0.85 : 0.95) * slower;
+      speech.speak(line);
+    }
+  }
+
+  /** A small, steady pitch difference per kind of voice, so two speakers never sound identical. */
+  private pitchFor(who: Voice): number {
+    return { man: 0.02, woman: -0.03, 'old man': 0 }[who] ?? 0;
   }
 
   hush(): void {
