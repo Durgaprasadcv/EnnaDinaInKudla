@@ -1,3 +1,4 @@
+import type { VehicleId } from './types';
 /**
  * All sound is synthesised with Web Audio, so there are no audio files to ship.
  * Browsers only allow audio after a user gesture: call start() from the click-to-play handler.
@@ -71,7 +72,7 @@ export class GameAudio {
    * Per frame. `vehicle` is null on foot; `speedNorm` is 0..1 of top speed;
    * `seaNear` is 0..1 (1 at the beach); `night` swaps birds for crickets.
    */
-  update(vehicle: 'car' | 'bike' | null, speedNorm: number, seaNear: number, night: boolean): void {
+  update(vehicle: VehicleId | null, speedNorm: number, seaNear: number, night: boolean): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
@@ -91,7 +92,7 @@ export class GameAudio {
     }
   }
 
-  horn(vehicle: 'car' | 'bike'): void {
+  horn(vehicle: VehicleId): void {
     const ctx = this.ctx;
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -101,7 +102,7 @@ export class GameAudio {
     g.gain.setValueAtTime(0.18, t + 0.35);
     g.gain.linearRampToValueAtTime(0, t + 0.45);
     g.connect(this.master);
-    const freqs = vehicle === 'car' ? [392, 494] : [660];
+    const freqs = vehicle === 'bike' ? [660] : [392, 494];
     for (const f of freqs) {
       const o = ctx.createOscillator();
       o.type = 'square';

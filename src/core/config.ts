@@ -63,6 +63,22 @@ export const CONFIG = {
     chaseLookHeight: 0.95,
     fpOffset: { x: 0, y: 1.32, z: 0.15 },
   },
+  friend: { // borrowed seven-seat electric SUV: quick off the line, wider turns than the Jimny
+    maxSpeed: 16,
+    maxReverseSpeed: 6,
+    accel: 6.5,
+    brakeDecel: 16,
+    coastDecel: 6,
+    handbrakeDecel: 22,
+    turnRate: 1.3,
+    steerResponse: 3.8,
+    wheelBaseRadius: 1.5, // larger would block stepping out at exit.sideOffset
+    chaseDistance: 7.2,
+    chaseHeight: 2.8,
+    chaseLookAhead: 3.0,
+    chaseLookHeight: 1.1,
+    fpOffset: { x: 0.4, y: 1.42, z: 0.05 },
+  },
   neighborhood: {
     roadCenterSouthZ: 18,
     roadCenterNorthZ: -42,

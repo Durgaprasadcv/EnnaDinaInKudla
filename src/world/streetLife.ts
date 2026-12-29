@@ -5,10 +5,12 @@ import { CONFIG } from '../core/config';
 /** Named places, shared with the HUD minimap labels. */
 export const LANDMARKS: ReadonlyArray<{ label: string; x: number; z: number }> = [
   { label: 'Stores', x: -12, z: 28 },
+  { label: 'Oota', x: -34, z: 28 },
   { label: 'Tea', x: 12, z: 28 },
   { label: 'Temple', x: -24, z: -56 },
   { label: 'Bus', x: 24, z: -34.5 },
   { label: 'Beach', x: -72, z: -14 },
+  { label: 'Friend', x: 5, z: -56 },
 ];
 
 function box(parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, color: string | THREE.Material): THREE.Mesh {
@@ -111,7 +113,11 @@ function autoRickshaw(): THREE.Group {
 }
 
 /** Ground position of something autos must not drive into (car, scooter, player on foot). */
-export interface Obstacle { x: number; z: number }
+export interface Obstacle {
+  x: number;
+  z: number;
+  clear?: number; // how far walkers keep from its centre, metres
+}
 
 const CLEARANCE = 1.9; // m from an auto's path that counts as "in the way"
 const LOOK_AHEAD = 9; // m of path ahead each auto checks
@@ -121,11 +127,17 @@ const BRAKE = 12; // m/s²
 export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): (dt: number, obstacles?: readonly Obstacle[]) => void {
   shop(group, -12, 28, 7, 4, '#f0d9a8', '#d6452f', 'KUDLA STORES', '#b8322a');
   shop(group, 12, 28, 6, 4, '#cfe3d4', '#2f7d4f', 'CHAA • BUNS', '#1f5f3a');
+  shop(group, -23.5, 28, 6, 4, '#f3d2bd', '#c9862b', 'OOTA • FISH FRY', '#8a3b1f');
+  // Benches beside the tea shop and the restaurant
+  for (const bx of [16.3, -19.3]) box(group, 1.5, 0.46, 0.5, bx, 0.23, 26.6, '#7a4a2a');
   temple(group, -24, -56);
   busStop(group, 24, -34.5);
   colliders.push(
     { id: 'shop_stores', minX: -15.5, maxX: -8.5, minZ: 26, maxZ: 30 },
     { id: 'shop_tea', minX: 9, maxX: 15, minZ: 26, maxZ: 30 },
+    { id: 'shop_oota', minX: -26.5, maxX: -20.5, minZ: 26, maxZ: 30 },
+    { id: 'bench_tea', minX: 15.55, maxX: 17.05, minZ: 26.35, maxZ: 26.85, maxY: 0.5 },
+    { id: 'bench_oota', minX: -20.05, maxX: -18.55, minZ: 26.35, maxZ: 26.85, maxY: 0.5 },
     { id: 'temple', minX: -27, maxX: -21, minZ: -59, maxZ: -53 },
     { id: 'bus_stop', minX: 22, maxX: 26, minZ: -35.3, maxZ: -34.3 },
   );

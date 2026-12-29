@@ -57,6 +57,7 @@ export class Hud {
                 <span class="key-dot"></span>
                 <span class="key-dot car hidden"></span>
                 <span class="key-dot bike hidden"></span>
+                <span class="key-dot friend hidden"></span>
               </span>
               <span id="hud-key-text" role="status">No Keys</span>
             </span>
@@ -173,14 +174,14 @@ export class Hud {
     const hasJimnyKey = snapshot.heldKeys.includes('car');
     const hasScooterKey = snapshot.heldKeys.includes('bike');
     const hasBothKeys = hasJimnyKey && hasScooterKey;
-    const keyText = hasBothKeys ? 'Jimny + Scooter keys'
-      : hasJimnyKey ? 'Jimny keys'
-      : hasScooterKey ? 'Scooter keys'
-      : 'No Keys';
+    const hasFriendKey = snapshot.heldKeys.includes('friend');
+    const names = [hasJimnyKey && 'Jimny', hasScooterKey && 'Scooter', hasFriendKey && 'XEV 9S'].filter(Boolean);
+    const keyText = names.length ? `${names.join(' + ')} keys` : 'No Keys';
     if (this.keyTextEl.textContent !== keyText) {
-      this.keyDotsEl.children[0].classList.toggle('hidden', hasJimnyKey || hasScooterKey);
+      this.keyDotsEl.children[0].classList.toggle('hidden', names.length > 0);
       this.keyDotsEl.children[1].classList.toggle('hidden', !hasJimnyKey);
       this.keyDotsEl.children[2].classList.toggle('hidden', !hasScooterKey);
+      this.keyDotsEl.children[3].classList.toggle('hidden', !hasFriendKey);
       this.keyTextEl.textContent = keyText;
     }
 
@@ -343,6 +344,12 @@ export class Hud {
     ctx.fillStyle = '#3b9eff';
     ctx.beginPath();
     ctx.arc(toX(data.bikePos.x), toY(data.bikePos.z), 3.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Friend's car dot (white)
+    ctx.fillStyle = '#f3f5f6';
+    ctx.beginPath();
+    ctx.arc(toX(data.friendCarPos.x), toY(data.friendCarPos.z), 3.6, 0, Math.PI * 2);
     ctx.fill();
 
     // Player directional chevron

@@ -55,7 +55,7 @@ export class PlayerController {
   constructor(private readonly desk: Seat) {
     this.at = desk;
     this.avatar.name = 'player_avatar';
-    this.keyBadges = { car: this.buildKeyFob('#ef473a'), bike: this.buildKeyFob('#3b9eff') };
+    this.keyBadges = { car: this.buildKeyFob('#ef473a'), bike: this.buildKeyFob('#3b9eff'), friend: this.buildKeyFob('#f3f5f6') };
     this.resetToDesk();
   }
 

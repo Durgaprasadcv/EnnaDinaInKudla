@@ -188,4 +188,23 @@ if (faults.size) {
   const list = [...faults].sort((a, b) => b[1].n - a[1].n).slice(0, 25).map(([k, f]) => `  ${f.n}x ${k} (first: ${f.first})`);
   throw new Error(`camera faults in ${views} views:\n${list.join('\n')}`);
 }
+// People on the footpath walk around a parked car, from either direction, and get past it.
+for (const [id, carX] of [['walker_0', -52], ['walker_1', null]] as const) {
+  const { neighborhood, snapshot } = buildWorld(L);
+  const col = snapshot.solidColliders.find((c) => c.id === id)!;
+  neighborhood.update(0.001, []);
+  const start = [(col.minX + col.maxX) / 2, (col.minZ + col.maxZ) / 2];
+  neighborhood.update(0.05, []);
+  const heading = [(col.minX + col.maxX) / 2 - start[0], (col.minZ + col.maxZ) / 2 - start[1]];
+  const len = Math.hypot(heading[0], heading[1]);
+  const parked = { x: carX ?? start[0] + (heading[0] / len) * 8, z: start[1] + (heading[1] / len) * (carX === null ? 8 : 0), clear: 2.7 };
+  let nearest = Infinity;
+  for (let time = 0.1; time < 25; time += 0.05) {
+    neighborhood.update(time, [parked]);
+    nearest = Math.min(nearest, Math.hypot((col.minX + col.maxX) / 2 - parked.x, (col.minZ + col.maxZ) / 2 - parked.z));
+  }
+  const passed = ((col.minX + col.maxX) / 2 - parked.x) * heading[0] + ((col.minZ + col.maxZ) / 2 - parked.z) * heading[1] > 0;
+  if (nearest < 2.2) throw new Error(`${id} walked into a parked car: ${nearest.toFixed(2)} m from its centre`);
+  if (!passed) throw new Error(`${id} never got past a parked car`);
+}
 console.log(`route check ok, ${views} camera views clear`);

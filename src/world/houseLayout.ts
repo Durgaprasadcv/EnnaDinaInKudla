@@ -17,6 +17,7 @@ const WEST = Math.PI / 2;
 const EAST = -Math.PI / 2;
 const SOUTH = Math.PI; // toward the courtyard
 const at = (x: number, z: number, yaw: number): Anchor => ({ pos: [x, UP, z], yaw });
+const street = (x: number, z: number, yaw: number): Anchor => ({ pos: [x, 0, z], yaw });
 
 const YELLOW = '#e3a51c';
 const MAROON = '#7d2038';
@@ -135,6 +136,10 @@ export const DEFAULT_HOUSE_LAYOUT: HouseLayoutSpec = {
     { id: 'landing_chair_1', kind: 'chair', seat: at(-3.5, -0.5, EAST), stand: at(-2.7, -0.5, EAST), eyeHeight: 1.18, pitch: 0 },
     { id: 'landing_chair_2', kind: 'chair', seat: at(-3.5, -1.3, EAST), stand: at(-2.7, -1.3, EAST), eyeHeight: 1.18, pitch: 0 },
     { id: 'swing', kind: 'swing', seat: at(4.4, 2.6, SOUTH), stand: at(4.4, 3.6, SOUTH), eyeHeight: 1.45, pitch: 0 },
+    // Benches around the loop, at ground level
+    { id: 'tea_bench', kind: 'chair', seat: street(16.3, 26.6, 0), stand: street(16.3, 25.7, 0), eyeHeight: 1.18, pitch: 0 },
+    { id: 'oota_bench', kind: 'chair', seat: street(-19.3, 26.6, 0), stand: street(-19.3, 25.7, 0), eyeHeight: 1.18, pitch: 0 },
+    { id: 'bus_bench', kind: 'chair', seat: street(24, -34.95, SOUTH), stand: street(24, -33.6, SOUTH), eyeHeight: 1.18, pitch: 0 },
   ],
   props: [
     // Desk bedroom
