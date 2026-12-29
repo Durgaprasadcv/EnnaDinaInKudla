@@ -18,6 +18,9 @@ export class InputManager {
   private pointerLocked = false;
   /** While typing to someone, letting go of the mouse is not a pause. */
   typing = false;
+  /** On touch devices there is no mouse to capture. */
+  touch = false;
+  private stick = { x: 0, y: 0, run: false };
   private callbacks: InputCallbacks;
 
   constructor(canvas: HTMLCanvasElement, callbacks: InputCallbacks = {}) {
@@ -33,8 +36,30 @@ export class InputManager {
     window.addEventListener('mouseup', this.handleMouseUp);
   }
 
+  /** Touch joystick: x right, y forward, each -1..1. */
+  setStick(x: number, y: number, run: boolean): void {
+    this.stick = { x, y, run };
+  }
+
+  /** Turn the view by a drag, in the same units as mouse movement. */
+  addLook(dx: number, dy: number): void {
+    this.lookDeltaX += dx;
+    this.lookDeltaY += dy;
+  }
+
+  /** One key press from an on-screen button. */
+  press(code: string): void {
+    this.queued.add(code);
+  }
+
+  /** Hold or let go of a key from an on-screen button. */
+  hold(code: string, down: boolean): void {
+    if (down) this.keysDown.add(code);
+    else this.keysDown.delete(code);
+  }
+
   requestPointerLock(): void {
-    if (document.pointerLockElement === this.canvas) return;
+    if (this.touch || document.pointerLockElement === this.canvas) return;
     try {
       const maybePromise = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
       if (maybePromise && typeof maybePromise.catch === 'function') {
@@ -59,6 +84,7 @@ export class InputManager {
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
     this.isDragging = false;
+    this.stick = { x: 0, y: 0, run: false };
   }
 
   isPointerLocked(): boolean {
@@ -109,13 +135,16 @@ export class InputManager {
       };
     }
 
-    const forward =
+    const mounted = mode === 'DRIVING_CAR' || mode === 'RIDING_BIKE';
+    const unit = (v: number): number => Math.max(-1, Math.min(1, v));
+    // The stick only steers while driving: gas and brake have their own buttons
+    const forward = unit(
       (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') ? 1 : 0) -
-      (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') ? 1 : 0);
+      (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') ? 1 : 0) + (mounted ? 0 : this.stick.y));
 
-    const turn =
+    const turn = unit(
       (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') ? 1 : 0) -
-      (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') ? 1 : 0);
+      (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') ? 1 : 0) - this.stick.x);
 
     const ePressed = this.consume('KeyE');
     const fPressed = this.consume('KeyF');
@@ -128,7 +157,6 @@ export class InputManager {
     const xPressed = this.consume('KeyX');
 
     const seated = mode === 'SEATED_AT_DESK' || mode === 'RESTING';
-    const mounted = mode === 'DRIVING_CAR' || mode === 'RIDING_BIKE';
 
     const dx = this.lookDeltaX;
     const dy = this.lookDeltaY;
@@ -138,7 +166,7 @@ export class InputManager {
     return {
       forward,
       turn,
-      sprint: mode === 'WALKING' && (this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight')),
+      sprint: mode === 'WALKING' && (this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight') || this.stick.run),
       handbrake: mounted && this.keysDown.has('Space'),
       interactPressed: mode === 'WALKING' && ePressed,
       jumpPressed: mode === 'WALKING' && spacePressed,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../../core/types';
 import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
+import { surfaceGrain } from '../surfaceGrain';
 
 /** Baked by tools/bake-map.mjs into the gitignored public/map-local/. Metres from home, +X east, -Z north. */
 export interface MapManifest {
@@ -37,14 +38,14 @@ interface LoadedTile {
 }
 
 const KEEP = 2; // tiles further than this (in tiles) from the player are unloaded
-const groundMat = new THREE.MeshStandardMaterial({ color: '#5f9a4a', roughness: 0.95 });
-const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }); // ribbon winding follows travel direction
+const groundMat = new THREE.MeshStandardMaterial({ color: '#73935b', roughness: 0.95, map: surfaceGrain(1, 1, 48) });
+const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, map: surfaceGrain(1, 1, 36), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }); // ribbon winding follows travel direction
 const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 const areaMats = {
   water: new THREE.MeshStandardMaterial({ color: '#2b82a8', roughness: 0.25, metalness: 0.1 }),
   sand: new THREE.MeshStandardMaterial({ color: '#e3cf9a', roughness: 1 }),
 };
-const ASPHALT = new THREE.Color('#3a3f45');
+const ASPHALT = new THREE.Color('#51575b');
 const PATH = new THREE.Color('#9c8f7a');
 const CONCRETE = new THREE.Color('#b9b4aa');
 
@@ -177,7 +178,11 @@ export class MapWorld {
     const ground = new THREE.PlaneGeometry(s, s, g - 1, g - 1);
     ground.rotateX(-Math.PI / 2);
     const gp = ground.attributes.position;
-    for (let k = 0; k < gp.count; k++) gp.setY(k, d.heights[k]);
+    const groundUV = ground.attributes.uv;
+    for (let k = 0; k < gp.count; k++) {
+      gp.setY(k, d.heights[k]);
+      groundUV.setXY(k, (gp.getX(k) + d.i * s + s / 2) / 7, (gp.getZ(k) + d.j * s + s / 2) / 7);
+    }
     ground.translate(d.i * s + s / 2, 0, d.j * s + s / 2);
     ground.computeVertexNormals();
     const groundMesh = new THREE.Mesh(ground, groundMat);
@@ -185,7 +190,7 @@ export class MapWorld {
     group.add(groundMesh);
 
     // Roads: ribbons three points wide, laid onto the ground triangles
-    const pos: number[] = [], col: number[] = [], idx: number[] = [];
+    const pos: number[] = [], col: number[] = [], idx: number[] = [], uv: number[] = [];
     for (const r of d.roads) {
       const n = r.p.length / 2, c = r.c === 'lane' ? CONCRETE : r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
       for (let k = 0; k < n; k++) {
@@ -196,7 +201,9 @@ export class MapWorld {
         for (const across of [-0.5, 0, 0.5]) {
           const x = r.p[k * 2] + (dx * past + dz * r.w * across) / len, z = r.p[k * 2 + 1] + (dz * past - dx * r.w * across) / len;
           pos.push(x, this.surface(d, x, z) + 0.1, z);
-          col.push(c.r, c.g, c.b);
+          const wornEdge = across === 0 ? 0.96 : 1.08;
+          col.push(c.r * wornEdge, c.g * wornEdge, c.b * wornEdge);
+          uv.push(x / 4, z / 4);
         }
         if (k === 0) continue;
         const v = start + k * 3;
@@ -207,6 +214,7 @@ export class MapWorld {
       const roads = new THREE.BufferGeometry();
       roads.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       roads.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      roads.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       roads.setIndex(idx);
       roads.computeVertexNormals();
       const mesh = new THREE.Mesh(roads, roadMat);
@@ -216,7 +224,9 @@ export class MapWorld {
 
     // Buildings: walls in Kudla paint with a flat roof, all in one mesh. A tile can hold hundreds, so build it directly.
     const at: number[] = [], nrm: number[] = [], paint: number[] = [];
-    const wall = new THREE.Color(), roof = new THREE.Color();
+    const wall = new THREE.Color(), roof = new THREE.Color(), sill = new THREE.Color();
+    const darkGlass = new THREE.Color('#456166');
+    const paintedTrim = new THREE.Color('#c7bca4');
     const corner = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: THREE.Color): void => {
       at.push(x, y, z);
       nrm.push(nx, ny, nz);
@@ -237,10 +247,35 @@ export class MapWorld {
       if (area < 160) roof.set(pick(KUDLA_ROOFS, seed));
       else roof.copy(CONCRETE);
       const top = b.y + b.h, foot = b.y - 0.5;
+      sill.copy(wall).multiplyScalar(0.68);
+      const detailed = area > 28 && area < 430 && b.h >= 2.55;
       ring.forEach((p, k) => {
-        const q = ring[(k + 1) % ring.length], len = p.distanceTo(q) || 1;
-        const nx = (q.y - p.y) / len, nz = -(q.x - p.x) / len;
-        for (const [v, y] of [[p, foot], [p, top], [q, top], [p, foot], [q, top], [q, foot]] as const) corner(v.x, y, v.y, nx, 0, nz, wall);
+        const q = ring[(k + 1) % ring.length];
+        const len = p.distanceTo(q);
+        if (len < 0.001) return;
+        const dx = (q.x - p.x) / len, dz = (q.y - p.y) / len;
+        const nx = dz, nz = -dx;
+        const panel = (start: number, end: number, lower: number, upper: number, offset: number, color: THREE.Color): void => {
+          for (const [u, y] of [[start, lower], [start, upper], [end, upper], [start, lower], [end, upper], [end, lower]]) {
+            corner(p.x + dx * u + nx * offset, y, p.y + dz * u + nz * offset, nx, 0, nz, color);
+          }
+        };
+        panel(0, len, foot, top, 0, wall);
+        if (!detailed || len < 2.35) return;
+        panel(0, len, top - 0.14, top, 0.012, sill);
+        const openings = Math.min(3, Math.max(1, Math.floor(len / 3.1)));
+        const levels = b.h >= 5.5 ? 2 : 1;
+        for (let floor = 0; floor < levels; floor++) {
+          for (let column = 0; column < openings; column++) {
+            const middle = len * (column + 0.5) / openings;
+            const grade = this.surface(d, p.x + dx * middle, p.y + dz * middle);
+            const lower = Math.max(b.y, grade) + 0.88 + floor * 2.55;
+            const upper = Math.min(lower + 0.95, top - 0.40);
+            if (upper - lower < 0.52) continue;
+            panel(middle - 0.55, middle + 0.55, lower - 0.10, upper + 0.07, 0.018, paintedTrim);
+            panel(middle - 0.47, middle + 0.47, lower, upper, 0.023, darkGlass);
+          }
+        }
       });
       for (const face of THREE.ShapeUtils.triangulateShape(ring, [])) for (const k of [face[2], face[1], face[0]]) corner(ring[k].x, top, ring[k].y, 0, 1, 0, roof);
 

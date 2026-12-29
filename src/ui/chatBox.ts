@@ -44,6 +44,14 @@ export class ChatBox {
     document.addEventListener('pointerdown', (event) => {
       if (!this.panel.contains(event.target as Node)) this.close();
     });
+    // The phone keyboard covers the bottom of the page without resizing it: stay above it
+    const view = window.visualViewport;
+    const lift = (): void => {
+      const covered = view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0;
+      this.panel.style.bottom = covered > 0 ? `${covered + 8}px` : '';
+    };
+    view?.addEventListener('resize', lift);
+    view?.addEventListener('scroll', lift);
     // Typing must never drive, walk or reset the game
     for (const type of ['keydown', 'keyup'] as const) {
       this.panel.addEventListener(type, (event) => {

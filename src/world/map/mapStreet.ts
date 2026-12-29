@@ -23,7 +23,7 @@ function buildLane(group: THREE.Group, colliders: AABBCollider[], map: MapWorld,
   const yaw = Math.atan2(fx, fz); // boxes run along local Z
   const stone = new THREE.MeshStandardMaterial({ color: '#9a5a42', roughness: 0.95 });
   const leaves = ['#3f7a3c', '#568f45', '#4c8a3f'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
-  const bush = new THREE.DodecahedronGeometry(1, 0);
+  const bush = new THREE.IcosahedronGeometry(1, 1);
   const piece = 3;
   for (let d = 1.5; d + piece < length - 6; d += piece) { // open again where the lane meets the road
     const mid = d + piece / 2, n = Math.round(d / piece);
@@ -37,12 +37,15 @@ function buildLane(group: THREE.Group, colliders: AABBCollider[], map: MapWorld,
       group.add(wall);
       colliders.push({ ...turnedBox(`lane_${side}_${n}`, x, y, z, 0.36, piece, height, yaw) });
       const r = 0.7 + ((n * 7 + side + 1) % 5) * 0.16, [bx, bz] = at(3.5 + r * 0.5);
-      const plant = new THREE.Mesh(bush, leaves[(n + side + 1) % 3]);
-      plant.position.set(bx, (map.heightAt(bx, bz) ?? 0) + r * 0.9, bz);
-      plant.scale.set(r, r * 1.35, r);
-      plant.rotation.y = n * 1.3;
-      plant.castShadow = true;
-      group.add(plant);
+      const ground = map.heightAt(bx, bz) ?? 0;
+      for (const [along, out, width, rise] of [[0, 0, 0.83, 0.91], [-0.58, 0.14, 0.62, 0.58], [0.55, 0.20, 0.63, 0.64]]) {
+        const plant = new THREE.Mesh(bush, leaves[(n + side + Math.round(along + 1)) % leaves.length]);
+        plant.position.set(bx + r * (fx * along - fz * side * out), ground + r * rise, bz + r * (fz * along + fx * side * out));
+        plant.scale.set(r * width, r * rise * 1.22, r * width);
+        plant.rotation.y = n * 1.3 + along;
+        plant.castShadow = true;
+        group.add(plant);
+      }
     }
   }
 }

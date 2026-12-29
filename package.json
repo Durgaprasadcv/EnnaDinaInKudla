@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check:route": "esbuild tests/route.check.ts --bundle --platform=node --outfile=node_modules/.cache/route.check.cjs --log-level=error && node node_modules/.cache/route.check.cjs",
+    "check:touch": "esbuild tests/touch.check.ts --bundle --platform=node --outfile=node_modules/.cache/touch.check.cjs --log-level=error && node node_modules/.cache/touch.check.cjs",
     "map:fetch": "node tools/fetch-map.mjs",
     "map:buildings": "node tools/fetch-buildings.mjs",
     "map:bake": "node tools/bake-map.mjs",

@@ -11,6 +11,9 @@ export const GREETINGS: readonly Line[] = [
   ['Vanas aanda?', 'Have you eaten?'],
   ['Tulu barpunda?', 'Do you speak Tulu?'],
   ['Barsa barpundu!', 'Rain is coming!'],
+  ['Yaan sowkhya.', 'I am well.'],
+  ['Bokka thikkuga!', 'See you later!'],
+  ['Eer thikudu mast santosha aand.', 'It was a pleasure to meet you.'],
 ];
 
 export interface People {
@@ -76,6 +79,7 @@ export function buildPeople(group: THREE.Group, colliders: AABBCollider[], place
   keeper('tea_keeper', 'Chaa anna', 9.2, 12, { shirt: '#5a7fb0', pants: '#3a3d45', hairStyle: 'short' }, [
     ['hot chaa', 'Bale, kullule. Chaa parpara?', 'Come, sit. Will you have tea?'],
     ['Mangalore buns', 'Yedde undu!', "It's good! Hot Mangalore buns"],
+    ['a glass of water', 'Niiru dettonle.', 'Here, have some water.'],
   ]);
   keeper('oota_keeper', 'Oota akka', -26.3, -23.5, { shirt: '#b8336a', pants: '#b8336a', hairStyle: 'long', heightM: 1.62 }, [
     ['neer dosa and kori gassi', 'Bale, kullule. Vanas aanda?', 'Come, sit. Have you eaten? Neer dosa and kori gassi for you'],
@@ -87,9 +91,11 @@ export function buildPeople(group: THREE.Group, colliders: AABBCollider[], place
     ['Namaskara, bale.', 'Hello, come'],
     ['Encha ullar?', 'How are you?'],
     ['Yedde aavad!', 'May good things happen!'],
+    ['Kuda bale.', 'Come again.'],
   ], undefined, -24);
   stand('bus_akka', 'Akka', 22.4, -33.4, Math.PI, { shirt: '#e0a030', pants: '#7a2f50', hairStyle: 'long', heightM: 1.6 }, [
     ['Bus barpundu.', 'The bus is coming'],
+    ['Onji nimisha unthule.', 'Please wait a moment.'],
     ['Enchina vishesha?', "What's new?"],
     ['Yaan barpe.', "I'm off, see you"],
   ], undefined, 24);

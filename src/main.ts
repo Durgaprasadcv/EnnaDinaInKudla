@@ -21,6 +21,8 @@ import type { Rickshaw } from './world/streetLife';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
 import { ChatBox } from './ui/chatBox';
+import { TouchControls } from './ui/touchControls';
+import { touchWords } from './ui/touchWords';
 import { GuideMarker, type GuideGoal } from './ui/guideMarker';
 
 declare global {
@@ -124,6 +126,8 @@ function bootstrap(map: MapWorld | null): void {
   const lights = { scene, sun, hemi, renderer };
   glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
+  const touch = new TouchControls(input, canvas, () => pauseGame());
+  if (touch.active) renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // phones: smooth before sharp
   if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos, map.manifest.yawDeg);
   const guide = new GuideMarker();
   scene.add(guide.group);
@@ -577,10 +581,13 @@ function bootstrap(map: MapWorld | null): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     camera.aspect = w / h;
+    // Held upright, a phone would see only a narrow slice: widen the view
+    camera.fov = w >= h ? 65 : Math.min(84, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(27)) / camera.aspect)));
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   };
   window.addEventListener('resize', handleResize);
+  handleResize();
 
   // Set initial seated camera frame before first click
   player.updateSeated(0.016, 0, idleInput, camera);
@@ -671,7 +678,6 @@ function bootstrap(map: MapWorld | null): void {
           if (inputState.standPressed && !ride) {
             player.beginStandUp(world, () => {
               store.setMode('WALKING');
-              if (modeSnapshot === 'SEATED_AT_DESK' && store.heldKeys.length === 0) store.showNotice('Choose the Jimny or scooter keys on your desk');
             });
             endRest();
           }
@@ -780,8 +786,8 @@ function bootstrap(map: MapWorld | null): void {
             : 'Head home: follow the green marker or the HOME pin on the map';
         }
       }
-      guide.update(goal, elapsed);
-      hud.setObjective(objective);
+      guide.update(goal, elapsed, camera.position);
+      hud.setObjective(touch.active ? touchWords(objective) : objective);
     }
 
     const activeVeh = getActiveVehicle();
@@ -792,7 +798,7 @@ function bootstrap(map: MapWorld | null): void {
         mode: store.mode,
         heldKeys: store.heldKeys,
         prompt: store.prompt,
-        notice: store.notice,
+        notice: touch.active ? touchWords(store.notice) : store.notice,
         speedKmh: store.speedKmh,
         cameraView: store.cameraView,
         pointerLocked: input.isPointerLocked(),
@@ -810,6 +816,7 @@ function bootstrap(map: MapWorld | null): void {
     );
 
     if (map) renderer.shadowMap.needsUpdate = frame++ % 3 === 0; // thousands of buildings: redraw their shadows less often
+    touch.update(store.mode, store.paused, store.prompt, chat.isOpen);
     renderer.render(scene, camera);
   };
 
