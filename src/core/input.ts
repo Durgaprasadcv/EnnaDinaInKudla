@@ -83,6 +83,8 @@ export class InputManager {
       this.queued.delete('KeyT');
       this.queued.delete('KeyH');
       this.queued.delete('KeyG');
+      this.queued.delete('KeyZ');
+      this.queued.delete('KeyX');
       return {
         forward: 0,
         turn: 0,
@@ -96,6 +98,8 @@ export class InputManager {
         timeCyclePressed: false,
         mutePressed,
         hornPressed: false,
+        indicatorLeftPressed: false,
+        indicatorRightPressed: false,
         passengerPressed: false,
         jumpPressed: false,
         lookDeltaX: 0,
@@ -120,6 +124,8 @@ export class InputManager {
     const tPressed = this.consume('KeyT');
     const hPressed = this.consume('KeyH');
     const gPressed = this.consume('KeyG');
+    const zPressed = this.consume('KeyZ');
+    const xPressed = this.consume('KeyX');
 
     const seated = mode === 'SEATED_AT_DESK' || mode === 'RESTING';
     const mounted = mode === 'DRIVING_CAR' || mode === 'RIDING_BIKE';
@@ -143,6 +149,8 @@ export class InputManager {
       timeCyclePressed: tPressed,
       mutePressed,
       hornPressed: mounted && hPressed,
+      indicatorLeftPressed: mounted && zPressed,
+      indicatorRightPressed: mounted && xPressed,
       passengerPressed: mounted && gPressed,
       lookDeltaX: dx,
       lookDeltaY: dy,
@@ -187,7 +195,7 @@ export class InputManager {
       event.preventDefault();
     }
 
-    if (!event.repeat && (code === 'KeyE' || code === 'KeyF' || code === 'Space' || code === 'KeyC' || code === 'KeyR' || code === 'KeyT' || code === 'KeyM' || code === 'KeyH' || code === 'KeyG')) {
+    if (!event.repeat && (code === 'KeyE' || code === 'KeyF' || code === 'Space' || code === 'KeyC' || code === 'KeyR' || code === 'KeyT' || code === 'KeyM' || code === 'KeyH' || code === 'KeyG' || code === 'KeyZ' || code === 'KeyX')) {
       this.queued.add(code);
     }
     this.keysDown.add(code);

@@ -16,8 +16,8 @@ const CONTROL_HINTS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'E / Space: Stand up  •  Esc: Pause  •  R: Reset',
   RESTING: 'E / Space: Get up  •  Esc: Pause  •  R: Reset',
   WALKING: 'WASD: Move  •  Shift: Sprint  •  E: Interact  •  Esc: Pause (all keys)',
-  DRIVING_CAR: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
-  RIDING_BIKE: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
+  DRIVING_CAR: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  Z/X: Indicators  •  E/F: Exit',
+  RIDING_BIKE: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  Z/X: Indicators  •  E/F: Exit',
 };
 
 export class Hud {
@@ -122,6 +122,7 @@ export class Hud {
               <kbd>Space</kbd><span>Handbrake</span>
               <kbd>C</kbd><span>Camera view</span>
               <kbd>H</kbd><span>Horn</span>
+              <kbd>Z X</kbd><span>Left / right indicator</span>
               <kbd>G</kbd><span>Friend in / out when stopped</span>
               <kbd>T</kbd><span>Time of day</span>
               <kbd>M</kbd><span>Sound on / off</span>
