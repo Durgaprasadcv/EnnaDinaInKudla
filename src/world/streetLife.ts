@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { AABBCollider } from '../core/types';
+import type { AABBCollider, Vec3 } from '../core/types';
 import { CONFIG } from '../core/config';
+import { buildAvatar, MY_LOOK, poseAvatar } from '../core/avatar';
 import { keepMoving, mergeStatic } from './mergeStatic';
 
 /** Named places, shared with the HUD minimap labels. */
@@ -101,8 +102,15 @@ function autoRickshaw(): THREE.Group {
   box(a, 1.3, 0.7, 2.4, 0, 0.65, 0, black);
   box(a, 1.35, 0.12, 2.3, 0, 1.85, 0.1, yellow); // canopy
   for (const [px, pz] of [[-0.62, -0.9], [0.62, -0.9], [-0.62, 1.1], [0.62, 1.1]]) box(a, 0.06, 0.9, 0.06, px, 1.4, pz, black);
-  box(a, 1.2, 0.7, 0.05, 0, 1.35, -0.98, '#20303e'); // windscreen
-  box(a, 1.3, 0.25, 0.9, 0, 1.1, 0.75, yellow); // rear seat back
+  box(a, 1.2, 0.16, 0.05, 0, 1.06, -0.98, black); // cowl below the open windscreen
+  box(a, 1.2, 0.06, 0.05, 0, 1.76, -0.98, black);
+  box(a, 1.3, 0.45, 0.12, 0, 1.2, 1.12, yellow); // rear seat back
+  // Driver in khaki, at the front
+  const driver = buildAvatar({ ...MY_LOOK, skin: '#8a5a3b', shirt: '#b59a6a', pants: '#b59a6a', hairStyle: 'short', beard: false, heightM: 1.66, build: 1 });
+  poseAvatar(driver, 'drive', 0, 0, 1);
+  driver.root.position.set(0, 0.95 - driver.hipHeight, -0.25);
+  driver.root.userData.moving = false; // rides as part of the rickshaw
+  a.add(driver.root);
   const wheelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.16, 12);
   for (const [px, pz] of [[0, -1.05], [-0.62, 0.8], [0.62, 0.8]]) {
     const wh = new THREE.Mesh(wheelGeo, black);
@@ -125,7 +133,21 @@ const LOOK_AHEAD = 9; // m of path ahead each auto checks
 const ACCEL = 3; // m/s²
 const BRAKE = 12; // m/s²
 
-export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): (dt: number, obstacles?: readonly Obstacle[]) => void {
+/** A rickshaw the player can wave down and ride. */
+export interface Rickshaw {
+  position: Vec3; // live, on the road
+  yaw: number;
+  speed: number;
+  /** While true it pulls up and waits. */
+  hold: boolean;
+}
+
+export interface StreetLife {
+  rickshaws: readonly Rickshaw[];
+  update: (dt: number, obstacles?: readonly Obstacle[]) => void;
+}
+
+export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): StreetLife {
   shop(group, -12, 28, 7, 4, '#f0d9a8', '#d6452f', 'KUDLA STORES', '#b8322a');
   shop(group, 12, 28, 6, 4, '#cfe3d4', '#2f7d4f', 'CHAA • BUNS', '#1f5f3a');
   shop(group, -23.5, 28, 6, 4, '#f3d2bd', '#c9862b', 'OOTA • FISH FRY', '#8a3b1f');
@@ -173,7 +195,7 @@ export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): 
     const col: AABBCollider = { id: `auto_${i}`, minX: 0, maxX: 0, minZ: 0, maxZ: 0, maxY: 2 };
     colliders.push(col);
     const cruise = 6 + i * 1.2;
-    return { mesh, col, dist: start, cruise, speed: cruise, x: 0, z: 0 };
+    return { mesh, col, dist: start, cruise, speed: cruise, x: 0, z: 0, yaw: 0, hold: false, position: { x: 0, y: 0, z: 0 } };
   });
 
   /** Metres along the path to the first obstacle within CLEARANCE, or Infinity. */
@@ -190,12 +212,15 @@ export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): 
     for (const a of autos) {
       // Ease off as the gap closes; stop about 3 m short of whatever is in the way.
       const gap = gapAhead(a, obstacles);
-      const target = a.cruise * Math.min(1, Math.max(0, (gap - 3) / 5));
+      const target = a.hold ? 0 : a.cruise * Math.min(1, Math.max(0, (gap - 3) / 5));
       a.speed = target < a.speed ? Math.max(target, a.speed - BRAKE * dt) : Math.min(target, a.speed + ACCEL * dt);
       a.dist += a.speed * dt;
       const p = pointAt(a.dist);
       a.x = p.x;
       a.z = p.z;
+      a.yaw = p.yaw;
+      a.position.x = p.x;
+      a.position.z = p.z;
       a.mesh.position.set(p.x, 0, p.z);
       a.mesh.rotation.y = p.yaw;
       const alongX = Math.abs(Math.sin(p.yaw)) > 0.7;
@@ -205,5 +230,5 @@ export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): 
     }
   };
   update(0);
-  return update;
+  return { rickshaws: autos, update };
 }

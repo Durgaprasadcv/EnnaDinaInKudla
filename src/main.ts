@@ -11,13 +11,14 @@ import { buildWorld } from './world/buildWorld';
 import { loadLocalMap, type MapWorld } from './world/map/mapWorld';
 import { PlayerController, type Seat } from './player/playerController';
 import { InteractionSystem } from './player/interaction';
-import { blocksBody } from './player/collision';
+import { blocksBody, isCircleBlocked } from './player/collision';
 import { nextWaypoint } from './player/routeGuide';
 import { KEY_LABEL, KeysManager } from './items/keysManager';
 import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
 import { FriendCarController } from './vehicles/friendCarController';
 import { FRIEND_CAR_SPAWN } from './world/friend';
+import type { Rickshaw } from './world/streetLife';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
 import { ChatBox } from './ui/chatBox';
@@ -241,6 +242,78 @@ function bootstrap(map: MapWorld | null): void {
     });
   }
 
+  // Rickshaws: wave one down, sit in the back, get off anywhere on its route
+  let ride: Rickshaw | null = null;
+  let hailed: { auto: Rickshaw; left: number } | null = null; // a waved-down rickshaw waits a while, then drives on
+  let gettingOff = false;
+  const BACK_SEAT = { eyeHeight: 1.42, ahead: -0.62, left: 0.36 }; // beside the driver's back, not behind it
+  const seatIn = (r: Rickshaw): [number, number, number] => [
+    r.position.x - Math.sin(r.yaw) * BACK_SEAT.ahead - Math.cos(r.yaw) * BACK_SEAT.left,
+    r.position.y,
+    r.position.z - Math.cos(r.yaw) * BACK_SEAT.ahead + Math.sin(r.yaw) * BACK_SEAT.left,
+  ];
+  const endRide = (): void => {
+    if (ride) ride.hold = false;
+    if (hailed) hailed.auto.hold = false;
+    ride = hailed = null;
+    gettingOff = false;
+  };
+  for (const auto of neighborhood.rickshaws) {
+    const near = (): boolean => Math.hypot(auto.position.x - player.position.x, auto.position.z - player.position.z) < 3.2;
+    interaction.register({
+      id: 'rickshaw',
+      kind: 'rickshaw',
+      position: auto.position,
+      radius: 11,
+      getPrompt: () => (auto.speed > 0.3 ? 'E — Stop this rickshaw' : near() ? 'E — Ride the rickshaw' : 'Walk over to the rickshaw'),
+      interact: () => {
+        if (store.mode !== 'WALKING' || player.isTransitioning()) return;
+        if (auto.speed > 0.3 || !near()) {
+          if (hailed && hailed.auto !== auto) hailed.auto.hold = false;
+          hailed = { auto, left: 15 };
+          auto.hold = true;
+          return;
+        }
+        auto.hold = true;
+        hailed = null;
+        ride = auto;
+        const seat = { pos: seatIn(auto), yaw: auto.yaw };
+        player.beginSitDown({ seat, stand: seat, eyeHeight: BACK_SEAT.eyeHeight, pitch: 0 }, world, camera, () => {
+          store.setMode('RESTING');
+          auto.hold = false;
+          store.showNotice('Driver: “Bale, kullule!” — Come, sit! Press E when you want to get off', 5);
+        });
+      },
+    });
+  }
+  /** Rolls the waiting time, carries the passenger along, and lets them out beside the road once stopped. */
+  const updateRide = (dt: number, getOff: boolean): void => {
+    if (hailed && (hailed.left -= dt) <= 0) {
+      hailed.auto.hold = false;
+      hailed = null;
+    }
+    if (!ride || store.mode !== 'RESTING' || player.isTransitioning()) return;
+    player.carrySeat(...seatIn(ride), ride.yaw);
+    if (getOff) ride.hold = gettingOff = true;
+    if (!gettingOff || ride.speed > 0.05) return;
+    const { x, z } = ride.position;
+    const colliders = [...groundWorld.solidColliders.filter((c) => !c.id.startsWith('auto_')), ...allVehicles.map((v) => v.getCollider())];
+    // Kerb side first (traffic keeps left), then the other side
+    const spot = [1, -1].map((side) => [x - Math.cos(ride!.yaw) * 1.9 * side, z + Math.sin(ride!.yaw) * 1.9 * side])
+      .find(([sx, sz]) => world.groundHeightAt(sx, sz) !== null && !isCircleBlocked(sx, sz, CONFIG.player.radius, colliders));
+    if (!spot) { // hemmed in: roll on and try again
+      ride.hold = gettingOff = false;
+      store.showNotice('No room to get off here');
+      return;
+    }
+    player.setStandSpot(spot[0], world.groundHeightAt(spot[0], spot[1]) ?? 0, spot[1], ride.yaw);
+    player.beginStandUp(world, () => {
+      store.setMode('WALKING');
+      endRide();
+      store.showNotice('Driver: “Solmelu!” — Thank you!', 3);
+    });
+  };
+
   for (const item of house.kitchen.interactables) interaction.register(item);
   house.kitchen.notify = (message) => store.showNotice(message);
   for (const item of neighborhood.people.interactables) interaction.register(item);
@@ -343,6 +416,7 @@ function bootstrap(map: MapWorld | null): void {
     mutePressed: false,
     hornPressed: false,
     passengerPressed: false,
+    jumpPressed: false,
     lookDeltaX: 0,
     lookDeltaY: 0,
     pointerLocked: false,
@@ -423,6 +497,7 @@ function bootstrap(map: MapWorld | null): void {
     guideStep = null;
     player.resetToDesk();
     endRest();
+    endRide();
     house.kitchen.reset();
     player.updateSeated(0, 0, idleInput, camera);
     store.setMode('SEATED_AT_DESK');
@@ -526,11 +601,13 @@ function bootstrap(map: MapWorld | null): void {
 
       if (modeSnapshot === 'SEATED_AT_DESK' || modeSnapshot === 'RESTING') {
         if (!player.isTransitioning()) updateRest(dt, inputState.forward);
+        updateRide(dt, inputState.standPressed);
         player.updateSeated(dt, elapsed, inputState, camera);
         if (!player.isTransitioning()) {
-          prompt = !rest ? 'E / Space — Stand up'
+          prompt = ride ? (gettingOff ? 'Pulling over…' : 'E / Space — Get off here')
+            : !rest ? 'E / Space — Stand up'
             : `${rest.spec.kind === 'swing' ? 'W — Swing higher  •  ' : ''}E / Space — Get up`;
-          if (inputState.standPressed) {
+          if (inputState.standPressed && !ride) {
             player.beginStandUp(world, () => {
               store.setMode('WALKING');
               if (modeSnapshot === 'SEATED_AT_DESK' && store.heldKeys.length === 0) store.showNotice('Choose the Jimny or scooter keys on your desk');
@@ -540,6 +617,7 @@ function bootstrap(map: MapWorld | null): void {
         }
         for (const v of allVehicles) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
       } else if (modeSnapshot === 'WALKING') {
+        updateRide(dt, false);
         const vehicleColliders = allVehicles.map((v) => v.getCollider());
         player.updateWalking(dt, inputState, world, vehicleColliders, camera);
 
@@ -661,7 +739,7 @@ function bootstrap(map: MapWorld | null): void {
         bikePos: { x: bike.position.x, y: bike.position.y, z: bike.position.z },
         friendCarPos: { x: friendCar.position.x, y: friendCar.position.y, z: friendCar.position.z },
         keyLocation: 'desk',
-        activity: rest && (rest.spec.kind !== 'bed' || rest.asleep) ? REST[rest.spec.kind].activity : driving === 'friend' ? 'Driving XEV 9S' : null,
+        activity: ride ? 'In a rickshaw' : rest && (rest.spec.kind !== 'bed' || rest.asleep) ? REST[rest.spec.kind].activity : driving === 'friend' ? 'Driving XEV 9S' : null,
       },
       hasStarted
     );

@@ -76,24 +76,48 @@ export function resolveCircleCollisions(
   // The world edge is where groundHeightAt returns null; callers already refuse those moves.
 }
 
-/** One walking step on foot: move, collide on this level, then follow the floor. Refuses unwalkable ground. */
+/** Vertical speed while off the ground; null while standing on something. */
+export interface Air {
+  vy: number | null;
+}
+
+/**
+ * One step on foot: move, collide on this level, then follow the floor. Refuses unwalkable ground.
+ * With `air`, also jumps and falls; without it, always stays on the floor.
+ */
 export function stepOnFoot(
   pos: Vec3,
   dx: number,
   dz: number,
   dt: number,
   colliders: readonly AABBCollider[],
-  groundHeightAt: WorldSnapshot['groundHeightAt']
+  groundHeightAt: WorldSnapshot['groundHeightAt'],
+  air?: Air
 ): void {
+  const flying = air !== undefined && air.vy !== null;
   const prevX = pos.x;
   const prevZ = pos.z;
   pos.x += dx;
   pos.z += dz;
-  resolveCircleCollisions(pos, CONFIG.player.radius, colliders.filter((box) => blocksBody(box, pos.y)));
+  // Slimmer in the air, so a jump timed from right beside a railing still clears it
+  resolveCircleCollisions(pos, flying ? 0.2 : CONFIG.player.radius, colliders.filter((box) => blocksBody(box, pos.y)));
   const floor = groundHeightAt(pos.x, pos.z, pos.y);
   if (floor === null) {
     pos.x = prevX;
     pos.z = prevZ;
+    return;
+  }
+  if (flying) {
+    air.vy! -= CONFIG.player.gravity * dt;
+    pos.y += air.vy! * dt;
+    if (air.vy! <= 0 && pos.y <= floor) {
+      pos.y = floor;
+      air.vy = null;
+    }
+    return;
+  }
+  if (air && floor < pos.y - CONFIG.world.stepUp) {
+    air.vy = 0; // walked off an edge
     return;
   }
   // Stay on slopes up to ~38 deg exactly at any speed or frame time; ease over anything steeper.

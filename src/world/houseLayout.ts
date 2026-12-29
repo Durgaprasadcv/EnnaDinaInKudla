@@ -35,6 +35,7 @@ export const DEFAULT_HOUSE_LAYOUT: HouseLayoutSpec = {
   surfaces: [
     { id: 'flat', minX: 2.4, maxX: 12.6, minZ: -12.6, maxZ: -3, y: UP },
     { id: 'terrace', minX: 0, maxX: 9, minZ: -3, maxZ: 6, y: UP },
+    { id: 'carport_top', minX: 0.2, maxX: 8.4, minZ: 6, maxZ: 11.7, y: 2.72 }, // reached only by jumping the terrace rail
     { id: 'landing', minX: -4, maxX: 0, minZ: -3, maxZ: 0, y: UP },
     { id: 'stair_top', minX: -1.5, maxX: 0, minZ: 0, maxZ: STAIR_TOP_Z, y: UP },
     { id: 'stair_flight', minX: -1.5, maxX: 0, minZ: STAIR_TOP_Z, maxZ: STAIR_FOOT_Z, y: UP, yAtMaxZ: 0 },
@@ -102,7 +103,16 @@ export const DEFAULT_HOUSE_LAYOUT: HouseLayoutSpec = {
     { id: 'landing_west', kind: 'rail', min: [-4.06, UP, -3], max: [-3.94, UP + 1.05, 0] },
     { id: 'landing_south', kind: 'rail', min: [-4, UP, -0.06], max: [-1.5, UP + 1.05, 0.06] },
     { id: 'stair_top_west', kind: 'rail', min: [-1.56, UP, 0], max: [-1.44, UP + 1.05, STAIR_TOP_Z] },
-    { id: 'stair_flight_west', kind: 'rail', min: [-1.56, 0, STAIR_TOP_Z], max: [-1.44, UP + 1.05, STAIR_FOOT_Z] },
+    // The flight's rail slopes, so it is made of short pieces: solid from the ground, jumpable from the stair
+    ...Array.from({ length: 20 }, (_, i) => {
+      const z = STAIR_TOP_Z + (i * (STAIR_FOOT_Z - STAIR_TOP_Z)) / 20;
+      return {
+        id: `stair_flight_west_${i}`,
+        kind: 'rail' as const,
+        min: [-1.56, 0, z] as [number, number, number],
+        max: [-1.44, stairY(z) + 0.9, z + (STAIR_FOOT_Z - STAIR_TOP_Z) / 20] as [number, number, number],
+      };
+    }),
     // Carport against the wing's south wall, open toward the courtyard (-X)
     { id: 'carport_roof', kind: 'slab', min: [0.2, 2.6, 6], max: [8.4, 2.72, 11.7], color: '#8f979c' },
     { id: 'carport_pillar_w', kind: 'mass', min: [0.35, 0, 11.25], max: [0.65, 2.6, 11.55], color: YELLOW },

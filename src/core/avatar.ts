@@ -22,7 +22,7 @@ export const MY_LOOK = {
 };
 export type Look = typeof MY_LOOK;
 
-export type AvatarPose = 'stand' | 'walk' | 'run' | 'sit' | 'ride' | 'scooter' | 'drive';
+export type AvatarPose = 'stand' | 'walk' | 'run' | 'sit' | 'ride' | 'scooter' | 'drive' | 'jump';
 
 export interface AvatarRig {
   root: THREE.Group;      // feet at y = 0, front faces -Z (yaw = 0 convention)
@@ -198,6 +198,10 @@ export function poseAvatar(rig: AvatarRig, pose: AvatarPose, phase: number, t: n
     case 'ride':
       hipL = hipR = 1.25; kneeL = kneeR = -1.75;
       shL = shR = 1.05; elL = elR = 0.35; lean = 0.35; armOut = 0.12;
+      break;
+    case 'jump': // knees tucked, arms out for balance
+      hipL = 1.0; hipR = 0.6; kneeL = -1.3; kneeR = -1.0;
+      shL = shR = 0.5; elL = elR = 0.6; lean = 0.15; armOut = 0.7;
       break;
     default: // stand: gentle breathing sway
       shL = 0.04 + Math.sin(t * 1.6) * 0.03;

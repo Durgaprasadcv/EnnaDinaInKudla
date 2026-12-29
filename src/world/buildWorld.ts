@@ -16,6 +16,7 @@ export function buildWorld(layout: HouseLayoutSpec, map: MapWorld | null = null)
         cameraBlockers: [],
         // ponytail: no street people on the real map yet (MAP_PLAN P4); talkers are simply not added
         people: { interactables: [], notify: () => {}, addTalker: () => {}, update: () => {} } as People,
+        rickshaws: [],
         update: () => {},
       }
     : buildNeighborhood();

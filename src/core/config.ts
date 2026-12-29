@@ -13,6 +13,8 @@ export const CONFIG = {
     radius: 0.35,
     walkSpeed: 4.3,
     sprintSpeed: 6.8,
+    jumpSpeed: 5.7, // clears about 1.15 m: railings and the low compound walls, not the tall ones
+    gravity: 14,
     lookSensitivity: 0.0015, // owner: mouse felt too fast
     seatedMaxYawOffset: Math.PI * 0.42,
     seatedMaxPitch: Math.PI * 0.25,

@@ -516,7 +516,7 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
     if (b.kind !== 'slab') colliders.push(box);
     if (b.kind !== 'rail') cameraBlockers.push(box);
     if (b.kind === 'rail') {
-      if (b.id !== 'stair_flight_west') buildRail(group, b); // the flight's rail slopes: buildStair
+      if (!b.id.startsWith('stair_flight_west')) buildRail(group, b); // the flight's rail slopes: buildStair
     } else if (b.color) {
       const [w, h, d] = [0, 1, 2].map((i) => b.max[i] - b.min[i]);
       const mesh = addBox(group, w, h, d, b.min[0] + w / 2, b.min[1] + h / 2, b.min[2] + d / 2, b.color);

@@ -207,4 +207,38 @@ for (const [id, carX] of [['walker_0', -52], ['walker_1', null]] as const) {
   if (nearest < 2.2) throw new Error(`${id} walked into a parked car: ${nearest.toFixed(2)} m from its centre`);
   if (!passed) throw new Error(`${id} never got past a parked car`);
 }
+// Jumping: railings and low compound walls can be cleared at a walk, from right beside them; tall walls and houses cannot.
+function jump(from: [number, number, number], dir: [number, number], jumps = true): { x: number; y: number; z: number } {
+  for (const dt of [1 / 60, 0.05]) {
+    const p = { x: from[0], y: from[1], z: from[2] };
+    const air = { vy: jumps ? CONFIG.player.jumpSpeed : null as number | null };
+    const v = CONFIG.player.walkSpeed * dt;
+    for (let i = 0; i < 3 / dt && (i * dt < 0.6 || air.vy !== null); i++) stepOnFoot(p, dir[0] * v, dir[1] * v, dt, world.solidColliders, world.groundHeightAt, air);
+    if (air.vy !== null) throw new Error(`jump from ${from}: never landed`);
+    if (dt === 0.05) return p;
+    if (jumps === false) return p;
+    results.push(p);
+  }
+  throw new Error('unreachable');
+}
+const results: Array<{ x: number; y: number; z: number }> = [];
+const jumpCases: Array<[string, [number, number, number], [number, number], (p: { x: number; y: number; z: number }) => boolean]> = [
+  ['stair railing', [-1.05, 1.8, 3.2], [-1, 0], (p) => p.x < -1.8 && p.y === 0],
+  ['landing railing', [-3, 3, -0.45], [0, 1], (p) => p.z > 0.2 && p.y === 0],
+  ['terrace railing onto the carport', [3, 3, 5.5], [0, 1], (p) => p.z > 6.2 && p.y < 2.9],
+  ['front compound wall', [-10, 0, 11.6], [0, 1], (p) => p.z > 12.6],
+  ['side compound wall', [12.8, 0, 9], [1, 0], (p) => p.x > 13.8],
+  ['tall back wall', [-9, 0, -13.2], [0, -1], (p) => p.z > -13.7],
+  ['house wall', [-5, 0, -2.5], [0, -1], (p) => p.z > -3],
+];
+for (const [name, from, dir, ok] of jumpCases) {
+  results.length = 0;
+  results.push(jump(from, dir));
+  for (const p of results) if (!ok(p)) throw new Error(`jump at the ${name}: ended at ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}`);
+}
+// Without a jump, the same railings and walls still stop you
+for (const [name, from, dir] of jumpCases) {
+  const p = jump(from, dir, false);
+  if (Math.hypot(p.x - from[0], p.z - from[2]) > 1) throw new Error(`walked through the ${name}`);
+}
 console.log(`route check ok, ${views} camera views clear`);

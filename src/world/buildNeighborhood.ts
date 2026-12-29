@@ -4,7 +4,7 @@ import { CONFIG } from '../core/config';
 import { buildPeople, GREETINGS, type People } from './people';
 import { KUDLA_PLINTH, KUDLA_ROOFS, KUDLA_WALLS, pick } from './kudlaPaint';
 import { keepMoving, mergeStatic } from './mergeStatic';
-import { buildStreetLife, type Obstacle } from './streetLife';
+import { buildStreetLife, type Obstacle, type Rickshaw } from './streetLife';
 import { buildAvatar, poseAvatar, MY_LOOK, type AvatarRig } from '../core/avatar';
 
 export interface NeighborhoodBuildResult {
@@ -12,6 +12,7 @@ export interface NeighborhoodBuildResult {
   colliders: AABBCollider[];
   cameraBlockers: AABBCollider[];
   people: People;
+  rickshaws: readonly Rickshaw[];
   update: (time: number, obstacles?: readonly Obstacle[]) => void;
 }
 
@@ -412,7 +413,7 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     }));
 
   // After cameraBlockers on purpose: moving autos block cars and people, not the camera.
-  const updateStreetLife = buildStreetLife(group, colliders);
+  const street = buildStreetLife(group, colliders);
   // Explicit heights throughout: the home's levels overlap in plan.
   for (const c of colliders) {
     c.minY ??= 0;
@@ -472,9 +473,10 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     colliders,
     cameraBlockers,
     people,
+    rickshaws: street.rickshaws,
     update: (time: number, obstacles?: readonly Obstacle[]) => {
       const dt = Math.min(0.05, Math.max(0, time - lastTime));
-      updateStreetLife(dt, obstacles);
+      street.update(dt, obstacles);
       people.update(time, dt);
       lastTime = time;
       for (const w of walkers) {

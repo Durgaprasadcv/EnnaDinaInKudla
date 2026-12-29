@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AABBCollider, InputState, KeyId, SeatSpec, WorldSnapshot } from '../core/types';
 import { buildAvatar, poseAvatar } from '../core/avatar';
 import { CONFIG } from '../core/config';
-import { stepOnFoot } from './collision';
+import { stepOnFoot, type Air } from './collision';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -46,6 +46,7 @@ export class PlayerController {
   private transitionBlockers: readonly AABBCollider[] = [];
   private transitionProgress = 0;
   private transitionToSeat = false;
+  private readonly air: Air = { vy: null };
   private transitionStartPos = new THREE.Vector3();
   private transitionEndPos = new THREE.Vector3();
   private transitionStartLook = new THREE.Vector3();
@@ -90,6 +91,7 @@ export class PlayerController {
 
   resetToDesk(): void {
     this.at = this.desk;
+    this.air.vy = null;
     this.seatShift.set(0, 0, 0);
     this.transitioning = false;
     this.transitionProgress = 0;
@@ -146,6 +148,7 @@ export class PlayerController {
   beginSitDown(seat: Seat, world: WorldSnapshot, camera: THREE.PerspectiveCamera, onComplete: () => void): void {
     if (this.transitioning) return;
     this.at = seat;
+    this.air.vy = null;
     this.transitionBlockers = world.cameraBlockers;
     this.transitioning = true;
     this.transitionToSeat = true;
@@ -179,6 +182,7 @@ export class PlayerController {
     this.avatarYaw = yaw;
     this.pitch = CONFIG.player.followDefaultPitch;
     this.walkPhase = 0;
+    this.air.vy = null;
     this.syncAvatarTransform(0, false, false);
     this.avatar.visible = true;
   }
@@ -256,7 +260,7 @@ export class PlayerController {
     if (moving) this.walkPhase += dt * Math.PI * 2 * (sprinting ? CONFIG.player.sprintSpeed / 2.8 : CONFIG.player.walkSpeed / 2.2);
     poseAvatar(
       this.rig,
-      moving ? (sprinting ? 'run' : 'walk') : 'stand',
+      this.air.vy !== null ? 'jump' : moving ? (sprinting ? 'run' : 'walk') : 'stand',
       this.walkPhase,
       this.animationTime,
       dt,
@@ -303,6 +307,19 @@ export class PlayerController {
       this.onTransitionComplete = null;
       cb?.();
     }
+  }
+
+  /** Carry the seated player along, for riding in something that moves. */
+  carrySeat(x: number, y: number, z: number, yaw: number): void {
+    if (this.transitioning) return;
+    this.yaw += yaw - this.at.seat.yaw;
+    this.at = { ...this.at, seat: { pos: [x, y, z], yaw } };
+    this.position.set(x, y, z);
+  }
+
+  /** Where getting up will put the player. */
+  setStandSpot(x: number, y: number, z: number, yaw: number): void {
+    this.at = { ...this.at, stand: { pos: [x, y, z], yaw } };
   }
 
   updateSeated(dt: number, time: number, input: InputState, camera: THREE.PerspectiveCamera): void {
@@ -385,7 +402,8 @@ export class PlayerController {
     const prevX = this.position.x;
     const prevZ = this.position.z;
     const colliders = [...world.solidColliders, ...vehicleColliders];
-    stepOnFoot(this.position, moveX * speed * dt, moveZ * speed * dt, dt, colliders, world.groundHeightAt);
+    if (input.jumpPressed && this.air.vy === null) this.air.vy = CONFIG.player.jumpSpeed;
+    stepOnFoot(this.position, moveX * speed * dt, moveZ * speed * dt, dt, colliders, world.groundHeightAt, this.air);
 
     const translated = Math.hypot(this.position.x - prevX, this.position.z - prevZ) > 0.001;
     this.syncAvatarTransform(dt, translated, input.sprint);

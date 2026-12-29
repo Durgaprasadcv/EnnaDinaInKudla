@@ -81,6 +81,7 @@ export interface InputState {
   resetPressed: boolean;        // edge-triggered R
   timeCyclePressed: boolean;    // edge-triggered T: next time of day (ignored while paused)
   mutePressed: boolean;         // edge-triggered M: toggle sound (works while paused)
+  jumpPressed: boolean;         // edge-triggered Space routed to walking
   passengerPressed: boolean;    // edge-triggered G routed to driving/riding: friend in or out
   hornPressed: boolean;         // edge-triggered H routed to driving/riding
   lookDeltaX: number; // CSS pixels from pointer lock or dragging since the last sample
