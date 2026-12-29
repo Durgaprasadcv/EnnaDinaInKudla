@@ -132,7 +132,7 @@ function bootstrap(map: MapWorld | null): void {
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
   const touch = new TouchControls(input, canvas, () => pauseGame());
   if (touch.active) renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // phones: smooth before sharp
-  if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos, map.manifest.yawDeg);
+  if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos, map.manifest.yawDeg, map.manifest.seaMask);
   const guide = new GuideMarker();
   scene.add(guide.group);
   // Vehicles stay in the courtyard. Filtering keeps the live collider objects (autos move theirs each frame).

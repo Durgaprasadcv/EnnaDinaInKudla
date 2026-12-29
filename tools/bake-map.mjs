@@ -535,7 +535,16 @@ rmSync(`${OUT}/tiles`, { recursive: true, force: true });
 renameSync(NEXT, `${OUT}/tiles`);
 // Sea level in game heights: the elevation data includes the sea floor, so the game fills everything below it with sea
 const seaLevel = Math.round(-home * 100) / 100;
-writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, seaLevel, tiles: ids, overview, street }));
+// A coarse picture of the sea for the minimap: one bit per 50 m cell across the whole map, row by row from the north-west
+const SEA_CELL = 50, seaN = Math.ceil((2 * radiusM) / SEA_CELL), seaBits = new Uint8Array(Math.ceil((seaN * seaN) / 8));
+for (let b = 0; b < seaN; b++) {
+  for (let a = 0; a < seaN; a++) {
+    const gx = -radiusM + (a + 0.5) * SEA_CELL, gz = -radiusM + (b + 0.5) * SEA_CELL;
+    if (Math.hypot(gx, gz) <= radiusM && terrain(gx, gz) < seaLevel) seaBits[(b * seaN + a) >> 3] |= 1 << ((b * seaN + a) & 7);
+  }
+}
+const seaMask = { cell: SEA_CELL, n: seaN, bits: Buffer.from(seaBits).toString('base64') };
+writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, seaLevel, seaMask, tiles: ids, overview, street }));
 const count = (k) => [...tiles.values()].reduce((s, t) => s + t[k].length, 0);
 console.log(`Baked ${ids.length} tiles: ${count('roads')} road runs, ${count('buildings')} buildings, ${count('areas')} areas.`);
 console.log(`Planted ${planted} trees.`);

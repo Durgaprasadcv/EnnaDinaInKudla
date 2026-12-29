@@ -171,8 +171,10 @@ export class Hud {
 
   private realMap: { roads: ReadonlyArray<{ w: number; p: number[] }>; route: readonly number[]; friend: readonly number[] } | null = null;
   /** Draw the owner's real streets on the minimap instead of the practice loop. */
-  setRealMap(roads: ReadonlyArray<{ w: number; p: number[] }>, route: readonly number[], friend: readonly number[], yawDeg = 0): void {
+  setRealMap(roads: ReadonlyArray<{ w: number; p: number[] }>, route: readonly number[], friend: readonly number[], yawDeg = 0,
+    sea?: { cell: number; n: number; bits: string }): void {
     this.realMap = { roads, route, friend };
+    this.sea = sea ? { picture: seaPicture(sea), half: (sea.n * sea.cell) / 2 } : null;
     this.nearRoads = null;
     this.northEl.style.transform = `rotate(${yawDeg}deg)`;
     const credit = document.createElement('div');
@@ -182,6 +184,8 @@ export class Hud {
   }
 
   private nearRoads: { x: number; z: number; roads: ReadonlyArray<{ w: number; p: number[] }> } | null = null;
+  /** The real map's sea, drawn once into a small picture; `half` is half its width in metres, centred on home. */
+  private sea: { picture: HTMLCanvasElement; half: number } | null = null;
 
   private drawRealRoads(ctx: CanvasRenderingContext2D, toX: (x: number) => number, toY: (z: number) => number, size: number, at: HudSnapshot): void {
     // The map holds thousands of roads: keep a short list of those around, and renew it every 150 m
@@ -336,6 +340,10 @@ export class Hud {
     ctx.fillStyle = '#41594a';
     ctx.fillRect(0, 0, w, h);
 
+    if (real && this.sea) {
+      ctx.imageSmoothingEnabled = true; // soft coastline when scaled up
+      ctx.drawImage(this.sea.picture, toX(-this.sea.half), toY(-this.sea.half), toX(this.sea.half) - toX(-this.sea.half), toY(this.sea.half) - toY(-this.sea.half));
+    }
     if (real) this.drawRealRoads(ctx, toX, toY, w, data);
     else {
       // Coastal sea edge on west
@@ -441,4 +449,19 @@ export class Hud {
     ctx.fill();
     ctx.restore();
   }
+}
+
+/** The sea bits as a picture: one pixel per cell, sea blue, land see-through. */
+function seaPicture(sea: { n: number; bits: string }): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = sea.n;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(sea.n, sea.n);
+  const bits = Uint8Array.from(atob(sea.bits), (c) => c.charCodeAt(0));
+  for (let i = 0; i < sea.n * sea.n; i++) {
+    if (!(bits[i >> 3] & (1 << (i & 7)))) continue;
+    img.data.set([40, 87, 101, 255], i * 4); // the same blue as the practice loop's sea
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
 }

@@ -5,10 +5,14 @@ import { surfaceGrain } from '../surfaceGrain';
 import { BAYS, STOREY, TREE_KINDS, houseMaterial, luck, treeGeometries } from './mapLook';
 
 /** Baked by tools/bake-map.mjs into the gitignored public/map-local/. Metres from home, +X east, -Z north. */
+/** One bit per cell, row by row from the map's north-west corner (-radiusM, -radiusM); base64. */
+export interface SeaMask { cell: number; n: number; bits: string }
+
 export interface MapManifest {
   version: 2;
   yawDeg?: number; // how far the map is turned to fit the house; 0 has the gate facing south
   seaLevel?: number; // sea level in game heights (home is 0); ground below it is sea. Missing in older bakes
+  seaMask?: SeaMask; // the sea in 50 m cells, for the minimap. Missing in older bakes
   tileSize: number;
   grid: number;
   radiusM: number;
