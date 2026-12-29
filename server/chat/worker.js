@@ -5,7 +5,7 @@
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-29.8';
+const VERSION = '2026-12-29.9';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -55,6 +55,13 @@ async function liveFacts(now) {
   live = { text: [weather, news, local, trending, cricket].filter(Boolean).join('\n'), at: now };
   return live.text;
 }
+
+/** A reply that ran out of room ends mid-sentence: cut it back to its last full sentence. */
+export const wholeSentences = (text) => {
+  if (!text || /[.!?)\]"'”]$/.test(text)) return text;
+  const end = Math.max(...['. ', '! ', '? ', '.) ', '!) ', '?) ', '.] ', '!] ', '?] '].map((p) => text.lastIndexOf(p)));
+  return end > 20 ? text.slice(0, end + 1).trim() : text;
+};
 
 const clean = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
@@ -128,7 +135,8 @@ and guest mix-ups, bluffing about being rich or well-connected in front of guest
 Everyday Tulu: Namaskara (hello), Maaraya (buddy, an everyday coastal exclamation), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how).
 Use the live facts below for weather, news, trending topics and cricket, and name the source exactly as it is labelled
 below (weather comes from the weather report, not from a newspaper). You have no live traffic, bus or power-cut data:
-for those, joke about it instead of reporting facts, and never say any source reported them.
+for those, joke about it instead of reporting facts: never say whether there is or isn't a jam, bus or power cut today,
+and never say any source reported one.
 Only bring up a live fact when the player asked about that topic. Copy team names, scores and headlines exactly as they
 are written; if a score line is unclear, say so instead of guessing. If you do not know something, say so instead of guessing. Never invent news, trends or scores.
 Never joke about religion, caste, politics, accidents, deaths or real people, and keep teasing gentle, never mean. Give no medical, legal or money advice. Keep it suitable for children.
@@ -182,7 +190,7 @@ export default {
       for (const extra of [{ frequency_penalty: 0.6 }, {}]) {
         try {
           const out = await env.AI.run(model, { messages, max_tokens: 160, temperature: 0.9, ...extra });
-          const reply = clean(out?.response ?? out?.choices?.[0]?.message?.content, 400);
+          const reply = wholeSentences(clean(out?.response ?? out?.choices?.[0]?.message?.content, 400));
           if (reply) return answer(200, { reply });
         } catch (error) {
           console.log(`${model}: ${error.message}`); // usually the daily free allowance

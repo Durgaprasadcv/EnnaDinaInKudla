@@ -1,6 +1,6 @@
 // Run: node tests/chat.check.mjs   Exercises the Worker with a stand-in AI; no account or network needed.
 import assert from 'node:assert/strict';
-import worker from '../server/chat/worker.js';
+import worker, { wholeSentences } from '../server/chat/worker.js';
 
 const feed = (title) => `<rss><item><title><![CDATA[${title}]]></title></item></rss>`;
 const asked = [];
@@ -58,4 +58,7 @@ const quiet = console.log;
 console.log = () => {};
 assert.equal((await send({ text: 'hi' }, { AI: { run: async () => { throw new Error('out of neurons'); } } })).status, 503);
 console.log = quiet;
+assert.equal(wholeSentences('Trends are cricket and exams. By the way, did you hear the New'), 'Trends are cricket and exams.');
+assert.equal(wholeSentences('Yedde undu! [It is good!]'), 'Yedde undu! [It is good!]');
+assert.equal(wholeSentences('Short and cut'), 'Short and cut');
 console.log('chat check ok');
