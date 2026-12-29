@@ -456,6 +456,55 @@ for (let k = 0; k < even.length && palms.length < 140; k++) {
 }
 
 
+// ---------- trees ----------
+// Gardens, roadsides and open land, clear of roads, buildings, water and the modelled places
+const TREES = 170;       // tries per tile
+const TREES_NEAR = 900;  // tries within 2.5 km of home, where most of the driving happens
+const roadsIn = new Map(); // road points by tile: most trees stand where people can see them
+for (const [id, t] of tiles) roadsIn.set(id, t.roads.filter((road) => road.w > 2.5).flatMap((road) => Array.from({ length: road.p.length / 2 }, (_, k) => [road.p[k * 2], road.p[k * 2 + 1]])));
+const pick01 = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+const busySpots = [shops, stops].filter((k) => k !== null).flatMap((k) => even.slice(k, k + 12));
+const waterRings = new Map();
+const waterIn = (id) => {
+  if (!waterRings.has(id)) waterRings.set(id, (tiles.get(id)?.areas ?? []).map(({ p }) => Array.from({ length: p.length / 2 }, (_, k) => [p[k * 2], p[k * 2 + 1]])));
+  return waterRings.get(id);
+};
+const treeFits = (x, z) => {
+  if (!inside(x, z) || (Math.abs(x) < 19 && z > -20 && z < 16) || (Math.abs(x + 4.8) < 5.5 && z > 0 && z < 66)) return false;
+  if (friendHouse && Math.hypot(x - friendHouse.x, z - friendHouse.z) < 15) return false;
+  if (busySpots.some(([a, b]) => Math.hypot(a - x, b - z) < 17)) return false;
+  for (const [px, pz, width] of roadPoints.near(x, z, 9)) if (Math.hypot(px - x, pz - z) < width / 2 + 2.4) return false;
+  const around = new Set();
+  for (const [hx, hz, house] of houses.near(x, z, 16)) {
+    if (Math.hypot(hx - x, hz - z) < 2.4) return false;
+    around.add(house);
+  }
+  for (const house of around) if (holds(house.ring, x, z)) return false;
+  return !waterIn(`${Math.floor(x / TILE)}_${Math.floor(z / TILE)}`).some((ring) => holds(ring, x, z));
+};
+let planted = 0;
+const treesFor = (i, j) => {
+  const list = [];
+  const tries = Math.hypot((i + 0.5) * TILE, (j + 0.5) * TILE) < 2500 ? TREES_NEAR : TREES;
+  for (let k = 0; k < tries; k++) {
+    let x = (i + pick01(i * 53 + k, j * 91 + 1)) * TILE, z = (j + pick01(i * 53 + k, j * 91 + 2)) * TILE;
+    const along = roadsIn.get(`${i}_${j}`) ?? [];
+    if (k % 3 && along.length) { // beside a road, set back 4 to 26 m
+      const [px, pz] = along[Math.floor(pick01(k, i * 17 + j) * along.length)], turn = pick01(j * 29 + k, i) * Math.PI * 2, back = 4 + pick01(k * 7, i + j * 3) ** 1.5 * 22;
+      x = px + Math.cos(turn) * back;
+      z = pz + Math.sin(turn) * back;
+    } else if (k % 2 && list.length) { // or in a grove with the previous one
+      x = list.at(-4) + (pick01(x, z) - 0.5) * 22;
+      z = list.at(-3) + (pick01(z, x) - 0.5) * 22;
+    }
+    if (Math.floor(x / TILE) !== i || Math.floor(z / TILE) !== j || !treeFits(x, z)) continue;
+    const what = pick01(x, z + 7);
+    list.push(r1(x), r1(z), what < 0.45 ? 0 : what < 0.65 ? 1 : 2, r2(0.8 + pick01(z, x + 3) * 0.6));
+    planted++;
+  }
+  return list;
+};
+
 // ---------- write ----------
 // Written beside the old tiles and swapped in at the end, so a running game never finds half a map
 const NEXT = `${OUT}/tiles.next`;
@@ -470,7 +519,7 @@ for (let i = -n; i < n; i++) {
     const id = `${i}_${j}`;
     const heights = [];
     for (let b = 0; b < GRID; b++) for (let a = 0; a < GRID; a++) heights.push(sample(i * (GRID - 1) + a, j * (GRID - 1) + b));
-    writeFileSync(`${NEXT}/${id}.json`, JSON.stringify({ id, i, j, heights, ...(tiles.get(id) ?? { roads: [], buildings: [], areas: [] }) }));
+    writeFileSync(`${NEXT}/${id}.json`, JSON.stringify({ id, i, j, heights, ...(tiles.get(id) ?? { roads: [], buildings: [], areas: [] }), trees: treesFor(i, j) }));
     ids.push(id);
   }
 }
@@ -487,5 +536,6 @@ renameSync(NEXT, `${OUT}/tiles`);
 writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, tiles: ids, overview, street }));
 const count = (k) => [...tiles.values()].reduce((s, t) => s + t[k].length, 0);
 console.log(`Baked ${ids.length} tiles: ${count('roads')} road runs, ${count('buildings')} buildings, ${count('areas')} areas.`);
+console.log(`Planted ${planted} trees.`);
 console.log(`Left out ${dropped} outlines that sit on roads. Joined ${joined} road gaps.`);
 console.log(route ? `Route to the friend: ${even.length * 6} m. Shops: ${shops !== null}. Stops: ${stops !== null}. Palms: ${palms.length}.` : 'No route to a friend (add "friend" to map.local.json).');

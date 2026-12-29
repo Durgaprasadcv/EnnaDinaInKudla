@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AABBCollider } from '../../core/types';
 import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
 import { surfaceGrain } from '../surfaceGrain';
+import { BAYS, STOREY, TREE_KINDS, houseMaterial, luck, treeGeometries } from './mapLook';
 
 /** Baked by tools/bake-map.mjs into the gitignored public/map-local/. Metres from home, +X east, -Z north. */
 export interface MapManifest {
@@ -29,6 +30,7 @@ interface MapTileData {
   roads: Array<{ w: number; p: number[]; c?: 'lane' }>; // [x, z, ...]
   buildings: Array<{ h: number; y: number; p: number[] }>; // footprint [x, z, ...], base height y
   areas: Array<{ k: 'water' | 'sand'; y: number; p: number[] }>;
+  trees?: number[]; // [x, z, kind, size, ...]
 }
 interface LoadedTile {
   data: MapTileData;
@@ -38,13 +40,22 @@ interface LoadedTile {
 }
 
 const KEEP = 2; // tiles further than this (in tiles) from the player are unloaded
-const groundMat = new THREE.MeshStandardMaterial({ color: '#73935b', roughness: 0.95, map: surfaceGrain(1, 1, 48) });
+const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: surfaceGrain(1, 1, 48) });
+const shoulderMat = new THREE.MeshStandardMaterial({ color: '#8f7353', roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
 const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, map: surfaceGrain(1, 1, 36), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }); // ribbon winding follows travel direction
-const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+const buildingMat = houseMaterial();
+const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+const treeShapes = treeGeometries(); // shared by every tile, so never disposed
+const WHITE = new THREE.Color('#ffffff');
+const COLOR = new THREE.Color(); // scratch
 const areaMats = {
   water: new THREE.MeshStandardMaterial({ color: '#2b82a8', roughness: 0.25, metalness: 0.1 }),
   sand: new THREE.MeshStandardMaterial({ color: '#e3cf9a', roughness: 1 }),
 };
+const LUSH = new THREE.Color('#4f8a42');
+const DRY = new THREE.Color('#86984f');
+const SOIL = new THREE.Color('#a8694a');
+const PAINT = new THREE.Color('#e9e2cf');
 const ASPHALT = new THREE.Color('#51575b');
 const PATH = new THREE.Color('#9c8f7a');
 const CONCRETE = new THREE.Color('#b9b4aa');
@@ -108,6 +119,11 @@ export class MapWorld {
     return h[(b + 1) * g + a + 1] * (tx + tz - 1) + below * (1 - tx) + right * (1 - tz);
   }
 
+  /** Evening light in the windows, 0 to 1. */
+  setGlow(glow: number): void {
+    buildingMat.emissiveIntensity = glow * 0.85;
+  }
+
   /** Distance from home to the edge of the map, for the turn-back message. */
   distanceToEdge(x: number, z: number): number {
     return this.manifest.radiusM - Math.hypot(x, z);
@@ -160,7 +176,10 @@ export class MapWorld {
   private unload(id: string, t: LoadedTile): void {
     this.loaded.delete(id);
     this.group.remove(t.group);
-    t.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    t.group.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose(); // its shape is shared
+      else (o as THREE.Mesh).geometry?.dispose();
+    });
     const gone = new Set<AABBCollider>([...t.colliders, ...t.blockers]);
     for (const list of [this.solid, this.blockers]) {
       for (let k = list.length - 1; k >= 0; k--) if (gone.has(list[k])) list.splice(k, 1);
@@ -185,36 +204,78 @@ export class MapWorld {
     }
     ground.translate(d.i * s + s / 2, 0, d.j * s + s / 2);
     ground.computeVertexNormals();
+    // Grass that varies from lush to dry, with patches of red laterite soil
+    const tints: number[] = [], tint = new THREE.Color();
+    for (let k = 0; k < gp.count; k++) {
+      const x = Math.round(gp.getX(k)), z = Math.round(gp.getZ(k)); // equal along shared edges
+      const dry = 0.5 + 0.5 * Math.sin(x * 0.013 + Math.sin(z * 0.017) * 2) * Math.cos(z * 0.011);
+      tint.copy(LUSH).lerp(DRY, dry * 0.75 + luck(x, z) * 0.25);
+      if (luck(z, x) > 0.88) tint.lerp(SOIL, 0.55);
+      tints.push(tint.r, tint.g, tint.b);
+    }
+    ground.setAttribute('color', new THREE.Float32BufferAttribute(tints, 3));
     const groundMesh = new THREE.Mesh(ground, groundMat);
     groundMesh.receiveShadow = true;
     group.add(groundMesh);
 
     // Roads: ribbons three points wide, laid onto the ground triangles
-    const pos: number[] = [], col: number[] = [], idx: number[] = [], uv: number[] = [];
+    const pos: number[] = [], col: number[] = [], idx: number[] = [], roadUV: number[] = [];
+    const edgePos: number[] = [], edgeIdx: number[] = [];
     for (const r of d.roads) {
       const n = r.p.length / 2, c = r.c === 'lane' ? CONCRETE : r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
       for (let k = 0; k < n; k++) {
         // At the ends look one point further, as the last piece can be too short to show the direction
         const a = Math.max(0, k === n - 1 ? k - 2 : k - 1), b = Math.min(n - 1, k === 0 ? 2 : k + 1);
         const dx = r.p[b * 2] - r.p[a * 2], dz = r.p[b * 2 + 1] - r.p[a * 2 + 1], len = Math.hypot(dx, dz) || 1;
+        // Bare earth along both edges, just under the tar
+        if (r.w > 2.5) for (const across of [-0.5, 0.5]) {
+          const wide = across * (r.w + 1.7), x = r.p[k * 2] + (dz / len) * wide, z = r.p[k * 2 + 1] - (dx / len) * wide;
+          edgePos.push(x, this.surface(d, x, z) + 0.05, z);
+          if (across > 0 && k > 0) {
+            const v = edgePos.length / 3 - 4;
+            edgeIdx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+          }
+        }
         const past = k === 0 ? -0.5 : k === n - 1 ? 0.5 : 0; // overlap the next stretch, which may be in another tile
         for (const across of [-0.5, 0, 0.5]) {
           const x = r.p[k * 2] + (dx * past + dz * r.w * across) / len, z = r.p[k * 2 + 1] + (dz * past - dx * r.w * across) / len;
           pos.push(x, this.surface(d, x, z) + 0.1, z);
-          const wornEdge = across === 0 ? 0.96 : 1.08;
-          col.push(c.r * wornEdge, c.g * wornEdge, c.b * wornEdge);
-          uv.push(x / 4, z / 4);
+          const worn = across === 0 ? 0.96 : 1.08;
+          col.push(c.r * worn, c.g * worn, c.b * worn);
+          roadUV.push(x / 4, z / 4);
         }
         if (k === 0) continue;
         const v = start + k * 3;
         for (const q of [0, 1]) idx.push(v + q - 3, v + q - 2, v + q, v + q - 2, v + q + 1, v + q);
       }
     }
+    if (edgeIdx.length) {
+      const edges = new THREE.BufferGeometry();
+      edges.setAttribute('position', new THREE.Float32BufferAttribute(edgePos, 3));
+      edges.setIndex(edgeIdx);
+      edges.computeVertexNormals();
+      const mesh = new THREE.Mesh(edges, shoulderMat);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    // Broken white line down the middle of the main roads
+    for (const r of d.roads) {
+      if (r.w < 7) continue;
+      for (let k = 0; k + 3 < r.p.length; k += 6) {
+        const [x, z, x2, z2] = r.p.slice(k, k + 4), len = Math.hypot(x2 - x, z2 - z) || 1, ox = ((z2 - z) / len) * 0.08, oz = (-(x2 - x) / len) * 0.08, v = pos.length / 3;
+        for (const [px, pz] of [[x + ox, z + oz], [x - ox, z - oz], [x2 + ox, z2 + oz], [x2 - ox, z2 - oz]]) {
+          pos.push(px, this.surface(d, px, pz) + 0.125, pz);
+          col.push(PAINT.r, PAINT.g, PAINT.b);
+          roadUV.push(px / 4, pz / 4);
+        }
+        idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      }
+    }
     if (idx.length) {
       const roads = new THREE.BufferGeometry();
       roads.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       roads.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      roads.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      roads.setAttribute('uv', new THREE.Float32BufferAttribute(roadUV, 2));
       roads.setIndex(idx);
       roads.computeVertexNormals();
       const mesh = new THREE.Mesh(roads, roadMat);
@@ -222,15 +283,25 @@ export class MapWorld {
       group.add(mesh);
     }
 
-    // Buildings: walls in Kudla paint with a flat roof, all in one mesh. A tile can hold hundreds, so build it directly.
-    const at: number[] = [], nrm: number[] = [], paint: number[] = [];
-    const wall = new THREE.Color(), roof = new THREE.Color(), sill = new THREE.Color();
-    const darkGlass = new THREE.Color('#456166');
-    const paintedTrim = new THREE.Color('#c7bca4');
-    const corner = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: THREE.Color): void => {
+    // Buildings: painted walls with windows from one shared texture, tiled hip roofs on small houses, slabs with
+    // a water tank on the rest. All in one mesh, built by hand because a tile can hold hundreds.
+    const at: number[] = [], nrm: number[] = [], paint: number[] = [], uv: number[] = [];
+    const wall = new THREE.Color(), roof = new THREE.Color();
+    const corner = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: THREE.Color, u = 0, v = 0): void => {
       at.push(x, y, z);
       nrm.push(nx, ny, nz);
       paint.push(c.r, c.g, c.b);
+      uv.push(u, v); // 0, 0 is plain wall
+    };
+    const a3 = new THREE.Vector3(), b3 = new THREE.Vector3(), c3 = new THREE.Vector3(), n3 = new THREE.Vector3();
+    const face = (p: readonly number[], q: readonly number[], r: readonly number[], c: THREE.Color): void => {
+      a3.fromArray(p);
+      n3.crossVectors(b3.fromArray(q).sub(a3), c3.fromArray(r).sub(a3)).normalize();
+      for (const v of [p, q, r]) corner(v[0], v[1], v[2], n3.x, n3.y, n3.z, c);
+    };
+    const quad = (p: readonly number[], q: readonly number[], r: readonly number[], s2: readonly number[], c: THREE.Color): void => {
+      face(p, q, r, c);
+      face(p, r, s2, c);
     };
     d.buildings.forEach((b, n) => {
       const ring: THREE.Vector2[] = [];
@@ -242,56 +313,105 @@ export class MapWorld {
       }
       const signed = THREE.ShapeUtils.area(ring), area = Math.abs(signed);
       if (signed < 0) ring.reverse(); // one winding, so every wall faces outward
-      const seed = d.i * 7919 + d.j * 104729 + n;
-      wall.set(pick(KUDLA_WALLS, seed));
-      if (area < 160) roof.set(pick(KUDLA_ROOFS, seed));
-      else roof.copy(CONCRETE);
+      const seed = d.i * 7919 + d.j * 104729 + n, filled = area / ((maxX - minX) * (maxZ - minZ));
+      wall.set(pick(KUDLA_WALLS, seed)).lerp(WHITE, 0.12 + luck(seed) * 0.25); // sun-bleached, each a little different
       const top = b.y + b.h, foot = b.y - 0.5;
-      sill.copy(wall).multiplyScalar(0.68);
-      const detailed = area > 28 && area < 430 && b.h >= 2.55;
+      const cx = ring.reduce((s3, p) => s3 + p.x, 0) / ring.length, cz = ring.reduce((s3, p) => s3 + p.y, 0) / ring.length;
+
+      let longest = 0, front = 0;
       ring.forEach((p, k) => {
-        const q = ring[(k + 1) % ring.length];
-        const len = p.distanceTo(q);
-        if (len < 0.001) return;
-        const dx = (q.x - p.x) / len, dz = (q.y - p.y) / len;
-        const nx = dz, nz = -dx;
-        const panel = (start: number, end: number, lower: number, upper: number, offset: number, color: THREE.Color): void => {
-          for (const [u, y] of [[start, lower], [start, upper], [end, upper], [start, lower], [end, upper], [end, lower]]) {
-            corner(p.x + dx * u + nx * offset, y, p.y + dz * u + nz * offset, nx, 0, nz, color);
-          }
-        };
-        panel(0, len, foot, top, 0, wall);
-        if (!detailed || len < 2.35) return;
-        panel(0, len, top - 0.14, top, 0.012, sill);
-        const openings = Math.min(3, Math.max(1, Math.floor(len / 3.1)));
-        const levels = b.h >= 5.5 ? 2 : 1;
-        for (let floor = 0; floor < levels; floor++) {
-          for (let column = 0; column < openings; column++) {
-            const middle = len * (column + 0.5) / openings;
-            const grade = this.surface(d, p.x + dx * middle, p.y + dz * middle);
-            const lower = Math.max(b.y, grade) + 0.88 + floor * 2.55;
-            const upper = Math.min(lower + 0.95, top - 0.40);
-            if (upper - lower < 0.52) continue;
-            panel(middle - 0.55, middle + 0.55, lower - 0.10, upper + 0.07, 0.018, paintedTrim);
-            panel(middle - 0.47, middle + 0.47, lower, upper, 0.023, darkGlass);
-          }
+        const q = ring[(k + 1) % ring.length], len = p.distanceTo(q) || 1;
+        const nx = (q.y - p.y) / len, nz = -(q.x - p.x) / len;
+        if (len > longest) [longest, front] = [len, k];
+        // Whole windows only, lined up under the roof; short walls and sheds stay plain
+        const bays = len < 2 || area < 22 ? 0 : Math.max(1, Math.round(len / 3.4));
+        const u0 = Math.floor(luck(seed, k) * BAYS) / BAYS, u1 = u0 + bays / BAYS;
+        // Whole storeys carry windows; what is left below them, down into the slope, stays plain
+        const ground = Math.max(this.surface(d, p.x, p.y), this.surface(d, q.x, q.y), this.surface(d, (p.x + q.x) / 2, (p.y + q.y) / 2));
+        const storeys = Math.max(1, Math.floor((top - ground + 0.5) / STOREY)), low = Math.max(foot, top - storeys * STOREY), v0 = 1 - (top - low) / (STOREY * 2);
+        for (const [v, y, u, t] of [[p, low, u0, v0], [p, top, u0, 1], [q, top, u1, 1], [p, low, u0, v0], [q, top, u1, 1], [q, low, u1, v0]] as const) {
+          corner(v.x, y, v.y, nx, 0, nz, wall, bays ? u : 0, bays ? t : 0);
         }
+        if (low > foot) quad([p.x, foot, p.y], [p.x, low, p.y], [q.x, low, q.y], [q.x, foot, q.y], wall);
       });
-      for (const face of THREE.ShapeUtils.triangulateShape(ring, [])) for (const k of [face[2], face[1], face[0]]) corner(ring[k].x, top, ring[k].y, 0, 1, 0, roof);
+
+      // Eaves reach past the walls
+      const eave = ring.map((p) => {
+        const r = Math.hypot(p.x - cx, p.y - cz) || 1, out = 1 + 0.45 / r;
+        return [cx + (p.x - cx) * out, cz + (p.y - cz) * out] as const;
+      });
+      const tiled = area < 190 && ring.length <= 6 && filled > 0.7;
+      roof.copy(tiled ? COLOR.set(pick(KUDLA_ROOFS, seed)) : CONCRETE);
+      const edge = tiled ? top - 0.05 : top + 0.22;
+      eave.forEach(([x, z], k) => {
+        const [x2, z2] = eave[(k + 1) % eave.length];
+        quad([x, top - 0.15, z], [x, edge, z], [x2, edge, z2], [x2, top - 0.15, z2], roof);
+        const p = ring[k], q = ring[(k + 1) % ring.length];
+        quad([x, top - 0.15, z], [x2, top - 0.15, z2], [q.x, top - 0.15, q.y], [p.x, top - 0.15, p.y], WHITE); // underside
+        if (tiled) face([x, edge, z], [cx, top + Math.min(2.4, Math.sqrt(area) * 0.2), cz], [x2, edge, z2], roof);
+      });
+      if (!tiled) {
+        for (const f of THREE.ShapeUtils.triangulateShape(ring, [])) for (const k of [f[2], f[1], f[0]]) corner(eave[k][0], edge, eave[k][1], 0, 1, 0, roof);
+        if (area > 60 && luck(seed, 5) < 0.6 && filled > 0.55) { // rooftop water tank
+          const w = 0.6, h = edge + 1.3, dark = COLOR.set(luck(seed, 6) < 0.7 ? '#2b2f33' : '#d9d6cc');
+          const base = [[cx - w, cz - w], [cx + w, cz - w], [cx + w, cz + w], [cx - w, cz + w]];
+          base.forEach(([x, z], k) => { const [x2, z2] = base[(k + 1) % 4]; quad([x, edge, z], [x, h, z], [x2, h, z2], [x2, edge, z2], dark); });
+          quad([cx - w, h, cz - w], [cx - w, h, cz + w], [cx + w, h, cz + w], [cx + w, h, cz - w], dark);
+        }
+      }
+
+      // Front door in the middle of the longest wall, standing on the ground there
+      if (area >= 22) {
+        const p = ring[front], q = ring[(front + 1) % ring.length], len = longest || 1;
+        const nx = (q.y - p.y) / len, nz = -(q.x - p.x) / len, tx = (q.x - p.x) / len, tz = (q.y - p.y) / len;
+        const mx = (p.x + q.x) / 2, mz = (p.y + q.y) / 2, y = Math.max(b.y, this.surface(d, mx + nx * 0.6, mz + nz * 0.6));
+        const board = (half: number, low: number, high: number, off: number, c: THREE.Color): void => {
+          const [x, z] = [mx + nx * off, mz + nz * off];
+          quad([x - tx * half, low, z - tz * half], [x - tx * half, high, z - tz * half], [x + tx * half, high, z + tz * half], [x + tx * half, low, z + tz * half], c);
+        };
+        if (top - y > 2.4) {
+          board(0.75, y - 0.3, y + 2.3, 0.05, COLOR.set('#d8cfbd'));
+          board(0.55, y, y + 2.1, 0.09, COLOR.set(luck(seed, 8) < 0.5 ? '#6b4329' : '#4a5a50'));
+        }
+      }
 
       const box: AABBCollider = { id: `map_${d.id}_${n}`, minX, maxX, minZ, maxZ, minY: foot, maxY: top, poly: b.p };
       colliders.push(box);
       // ponytail: the camera ray only knows boxes, so only box-like buildings block it; polygon camera rays if clipping shows
-      if (area / ((maxX - minX) * (maxZ - minZ)) > 0.7) blockers.push(box);
+      if (filled > 0.7) blockers.push(box);
     });
     if (at.length) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
       geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(paint, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       const mesh = new THREE.Mesh(geometry, buildingMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+
+    // Trees, drawn many at a time
+    const trees = d.trees ?? [];
+    for (let kind = 0; kind < TREE_KINDS; kind++) {
+      const list: number[] = [];
+      for (let k = 0; k < trees.length; k += 4) if (trees[k + 2] === kind) list.push(k);
+      if (!list.length) continue;
+      const mesh = new THREE.InstancedMesh(treeShapes[kind], treeMat, list.length);
+      const place = new THREE.Object3D();
+      list.forEach((k, n) => {
+        const [x, z, size] = [trees[k], trees[k + 1], trees[k + 3]], y = this.surface(d, x, z);
+        place.position.set(x, y, z);
+        place.rotation.y = luck(x, z) * Math.PI * 2;
+        place.scale.set(size, size * (0.9 + luck(z, x) * 0.25), size);
+        place.updateMatrix();
+        mesh.setMatrixAt(n, place.matrix);
+        mesh.setColorAt(n, COLOR.setScalar(0.85 + luck(x + z) * 0.3));
+        colliders.push({ id: `tree_${d.id}_${k}`, minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.25, maxZ: z + 0.25, minY: y - 1, maxY: y + 3 });
+      });
+      mesh.castShadow = true;
+      mesh.computeBoundingSphere();
       group.add(mesh);
     }
 

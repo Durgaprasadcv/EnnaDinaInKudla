@@ -393,7 +393,8 @@ export class Hud {
         ctx.font = isFriend ? 'bold 9px system-ui' : '600 8px system-ui';
         ctx.fillStyle = isFriend ? '#9af3a0' : '#f7f1df';
         const lx = Math.min(w - 4, Math.max(4, toX(l.x)));
-        const ly = Math.min(h - 4, Math.max(10, toY(l.z)));
+        let ly = Math.min(h - 4, Math.max(10, toY(l.z)));
+        if (Math.abs(lx - homeX) < 46 && Math.abs(ly - homeY) < 13) ly = homeY + 24; // both waiting at the same edge
         ctx.beginPath();
         ctx.arc(lx, ly, isFriend ? 4 : 2, 0, Math.PI * 2);
         if (isFriend) ctx.stroke();
