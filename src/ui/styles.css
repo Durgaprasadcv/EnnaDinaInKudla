@@ -4,6 +4,14 @@
   padding: 0;
 }
 
+:root {
+  --hud-edge: clamp(10px, 1.6vw, 22px);
+  --hud-panel: #12272aeb;
+  --hud-border: #d9e3cb32;
+  --hud-gold: #f6ce82;
+  --hud-ink: #fcf5e4;
+}
+
 html,
 body {
   width: 100%;
@@ -31,8 +39,8 @@ body {
 
 .hud-top-left {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: var(--hud-edge);
+  left: var(--hud-edge);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -40,8 +48,8 @@ body {
 }
 
 .hud-card {
-  background: rgba(14, 23, 32, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--hud-panel);
+  border: 1px solid var(--hud-border);
   backdrop-filter: blur(8px);
   border-radius: 12px;
   padding: 8px 13px;
@@ -49,17 +57,17 @@ body {
 }
 
 .hud-title {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #ffd27d;
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--hud-gold);
 }
 
 .hud-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 7px;
+  flex-wrap: wrap;
   font-size: 12px;
   color: #dbe4ec;
 }
@@ -100,13 +108,14 @@ body {
 
 .hud-top-center {
   position: absolute;
-  top: 16px;
+  top: var(--hud-edge);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: 56vw;
+  width: max-content;
+  max-width: min(40vw, 480px);
 }
 
 .notice-toast {
@@ -123,15 +132,15 @@ body {
 
 .hud-top-right {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: var(--hud-edge);
+  right: var(--hud-edge);
 }
 
 .minimap-wrap {
   padding: 6px;
   border-radius: 12px;
-  background: rgba(14, 23, 32, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--hud-panel);
+  border: 1px solid var(--hud-border);
   backdrop-filter: blur(8px);
 }
 
@@ -145,7 +154,7 @@ body {
 .hud-center-bottom {
   position: absolute;
   left: 50%;
-  bottom: 58px;
+  bottom: calc(var(--hud-edge) + 52px);
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -156,7 +165,7 @@ body {
 }
 
 .prompt-pill {
-  background: rgba(15, 25, 36, 0.88);
+  background: var(--hud-panel);
   border: 1px solid rgba(255, 210, 125, 0.58);
   border-radius: 999px;
   padding: 8px 18px;
@@ -168,8 +177,8 @@ body {
 
 .hud-bottom-left {
   position: absolute;
-  left: 16px;
-  bottom: 16px;
+  left: var(--hud-edge);
+  bottom: var(--hud-edge);
   font-size: 12px;
   color: #d7e1ea;
   max-width: 68vw;
@@ -177,8 +186,8 @@ body {
 
 .hud-bottom-right {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: var(--hud-edge);
+  bottom: var(--hud-edge);
   text-align: right;
   min-width: 112px;
 }
@@ -254,10 +263,10 @@ body {
 }
 
 .pause-cta {
-  margin-top: 16px;
+  margin-top: var(--hud-edge);
   display: inline-block;
-  background: #ef473a;
-  color: #fff;
+  background: var(--hud-gold);
+  color: #1a2826;
   font-family: inherit;
   font-weight: 700;
   font-size: 13px;
@@ -265,7 +274,7 @@ body {
   border-radius: 999px;
   border: 0;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(239, 71, 58, 0.45);
+  box-shadow: 0 6px 20px #101c1b80;
 }
 
 .pause-keys {
@@ -298,8 +307,9 @@ body {
 
 .opening-objective {
   padding: 0.55rem 0.85rem;
-  border-radius: 0.5rem;
-  background: #1b292aeb;
+  border: 1px solid var(--hud-border);
+  border-radius: 8px;
+  background: var(--hud-panel);
   color: #fff6df;
   font-size: 0.875rem;
   text-align: center;
@@ -448,5 +458,60 @@ body {
 
   .key-grid {
     grid-template-columns: max-content 1fr;
+  }
+}
+
+.minimap-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 4px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--hud-ink);
+}
+
+.minimap-heading span:last-child {
+  color: var(--hud-gold);
+}
+
+.pause-cta:hover {
+  filter: brightness(1.1);
+}
+
+@media (max-width: 850px) {
+  .hud-top-left {
+    max-width: min(58vw, 380px);
+  }
+
+  .hud-top-center {
+    top: auto;
+    bottom: calc(var(--hud-edge) + 172px);
+    max-width: 88vw;
+  }
+
+  .hud-center-bottom {
+    max-width: min(87vw, 440px);
+  }
+
+  .hud-bottom-left {
+    max-width: calc(100vw - 145px);
+  }
+}
+
+@media (max-width: 520px) {
+  #minimap-canvas {
+    width: 102px;
+    height: 102px;
+  }
+
+  .minimap-heading {
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gauge-fill {
+    transition: none;
   }
 }

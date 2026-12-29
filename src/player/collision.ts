@@ -11,6 +11,31 @@ export function blocksBody(box: AABBCollider, feetY: number): boolean {
   return (box.minY ?? -Infinity) < feetY + CONFIG.world.bodyHeight && (box.maxY ?? Infinity) > feetY + 0.3;
 }
 
+/** Closest point on a polygon's outline, and whether (x, z) is inside it. */
+function nearestOnPoly(poly: readonly number[], x: number, z: number): { cx: number; cz: number; inside: boolean } {
+  let best = Infinity, cx = x, cz = z, inside = false;
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const ax = poly[j], az = poly[j + 1], bx = poly[i], bz = poly[i + 1];
+    if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz) + bx) inside = !inside;
+    const ex = bx - ax, ez = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+    const px = ax + ex * t, pz = az + ez * t, d = (x - px) ** 2 + (z - pz) ** 2;
+    if (d < best) { best = d; cx = px; cz = pz; }
+  }
+  return { cx, cz, inside };
+}
+
+/** Push a circle out of a polygon footprint. */
+function pushOutOfPoly(pos: CirclePos, radius: number, poly: readonly number[]): void {
+  const { cx, cz, inside } = nearestOnPoly(poly, pos.x, pos.z);
+  const dx = pos.x - cx, dz = pos.z - cz, dist = Math.hypot(dx, dz);
+  if (!inside && dist >= radius) return;
+  const nx = dist > 1e-6 ? dx / dist : 1, nz = dist > 1e-6 ? dz / dist : 0;
+  const out = inside ? -1 : 1; // inside: the edge point is ahead of us, so step past it
+  pos.x = cx + nx * radius * out;
+  pos.z = cz + nz * radius * out;
+}
+
 export function resolveCircleCollisions(
   pos: CirclePos,
   radius: number,
@@ -25,7 +50,9 @@ export function resolveCircleCollisions(
       const dz = pos.z - closestZ;
       const distSq = dx * dx + dz * dz;
 
-      if (distSq < radius * radius) {
+      if (distSq < radius * radius && box.poly) {
+        pushOutOfPoly(pos, radius, box.poly);
+      } else if (distSq < radius * radius) {
         if (distSq > 1e-8) {
           const dist = Math.sqrt(distSq);
           const overlap = radius - dist;
@@ -46,11 +73,7 @@ export function resolveCircleCollisions(
       }
     }
   }
-
-  // Clamp to world boundary
-  const limit = CONFIG.world.boundsHalfSize;
-  pos.x = Math.max(-limit, Math.min(limit, pos.x));
-  pos.z = Math.max(-limit, Math.min(limit, pos.z));
+  // The world edge is where groundHeightAt returns null; callers already refuse those moves.
 }
 
 /** One walking step on foot: move, collide on this level, then follow the floor. Refuses unwalkable ground. */
@@ -85,17 +108,15 @@ export function isCircleBlocked(
   radius: number,
   colliders: AABBCollider[]
 ): boolean {
-  const limit = CONFIG.world.boundsHalfSize;
-  if (Math.abs(x) > limit || Math.abs(z) > limit) return true;
-
   for (const box of colliders) {
     const closestX = Math.max(box.minX, Math.min(x, box.maxX));
     const closestZ = Math.max(box.minZ, Math.min(z, box.maxZ));
     const dx = x - closestX;
     const dz = z - closestZ;
-    if (dx * dx + dz * dz < radius * radius) {
-      return true;
-    }
+    if (dx * dx + dz * dz >= radius * radius) continue;
+    if (!box.poly) return true;
+    const { cx, cz, inside } = nearestOnPoly(box.poly, x, z);
+    if (inside || (x - cx) ** 2 + (z - cz) ** 2 < radius * radius) return true;
   }
   return false;
 }

@@ -8,6 +8,7 @@ import { InputManager } from './core/input';
 import type { AABBCollider, InputState, SeatSpec, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
 import { buildWorld } from './world/buildWorld';
+import { loadLocalMap, type MapWorld } from './world/map/mapWorld';
 import { PlayerController, type Seat } from './player/playerController';
 import { InteractionSystem } from './player/interaction';
 import { blocksBody } from './player/collision';
@@ -35,7 +36,7 @@ declare global {
   }
 }
 
-function bootstrap(): void {
+function bootstrap(map: MapWorld | null): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const hudRoot = document.getElementById('hud-root') as HTMLElement;
 
@@ -105,7 +106,8 @@ function bootstrap(): void {
   };
 
   // World
-  const { house, neighborhood, friend, snapshot: world } = buildWorld(DEFAULT_HOUSE_LAYOUT);
+  const { house, neighborhood, friend, snapshot: world } = buildWorld(DEFAULT_HOUSE_LAYOUT, map);
+  let edgeWarned = false;
   scene.add(neighborhood.group);
   scene.add(friend.group);
   scene.add(house.group);
@@ -481,6 +483,13 @@ function bootstrap(): void {
         glow > 0.5
       );
       house.update(elapsed);
+      if (map) {
+        map.update(here.x, here.z);
+        // Soft wall: the ground ends at the map edge, so warn as you get close
+        const nearEdge = map.distanceToEdge(here.x, here.z) < 40;
+        if (nearEdge && !edgeWarned) store.showNotice('The map ends here. Turn back.');
+        edgeWarned = nearEdge;
+      }
       friend.update(elapsed, dt, here);
       // Autos brake for every vehicle, and for you only while you're on foot (your position is stale while mounted).
       neighborhood.update(
@@ -644,4 +653,9 @@ function bootstrap(): void {
   requestAnimationFrame(tick);
 }
 
-bootstrap();
+// The owner can load a baked map in development. The public build always uses the fictional loop.
+if (import.meta.env.DEV) {
+  void loadLocalMap().then(bootstrap);
+} else {
+  bootstrap(null);
+}

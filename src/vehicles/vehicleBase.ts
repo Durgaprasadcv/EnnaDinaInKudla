@@ -11,6 +11,8 @@ import { CONFIG } from '../core/config';
 import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
 import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig } from '../core/avatar';
 
+type GroundAt = (x: number, z: number, fromY?: number) => number | null;
+
 export interface VehicleParams {
   maxSpeed: number;
   maxReverseSpeed: number;
@@ -45,6 +47,8 @@ export abstract class VehicleBase {
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private initializedCam = false;
+  private slopePitch = 0;
+  private slopeRoll = 0;
   private camYaw = 0;
   private rider: AvatarRig | null = null;
   private riderPose: AvatarPose = 'drive';
@@ -75,6 +79,8 @@ export abstract class VehicleBase {
   reset(): void {
     this.position.set(this.spawnAnchor.pos[0], this.spawnAnchor.pos[1], this.spawnAnchor.pos[2]);
     this.yaw = this.spawnAnchor.yaw;
+    this.slopePitch = 0;
+    this.slopeRoll = 0;
     this.speed = 0;
     this.steerAngle = 0;
     this.isOccupied = false;
@@ -187,7 +193,7 @@ export abstract class VehicleBase {
     colliders: AABBCollider[],
     camera?: THREE.PerspectiveCamera,
     cameraView: CameraView = 'chase',
-    groundHeightAt?: (x: number, z: number) => number | null,
+    groundHeightAt?: GroundAt,
     cameraBlockers: readonly AABBCollider[] = []
   ): void {
     if (this.isOccupied && input) {
@@ -215,7 +221,7 @@ export abstract class VehicleBase {
     dt: number,
     input: InputState,
     colliders: AABBCollider[],
-    groundHeightAt?: (x: number, z: number) => number | null
+    groundHeightAt?: GroundAt
   ): void {
     const p = this.params;
     const prevSpeed = this.speed;
@@ -262,12 +268,13 @@ export abstract class VehicleBase {
 
     resolveCircleCollisions(this.position, p.wheelBaseRadius, colliders);
 
-    // Stop/push back at non-walkable ground edges (e.g., coastal ocean)
-    if (groundHeightAt && groundHeightAt(this.position.x, this.position.z) === null) {
+    // Stop/push back at non-walkable ground edges (the sea, the edge of the real map)
+    if (groundHeightAt && this.groundUnder(groundHeightAt, this.position.x, this.position.z) === null) {
       this.position.x = prevX;
       this.position.z = prevZ;
       this.speed = 0;
     }
+    if (groundHeightAt) this.followGround(groundHeightAt, dt);
 
     // Damp speed if collided against a solid obstacle
     const actualMove = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
@@ -280,9 +287,28 @@ export abstract class VehicleBase {
     this.onDynamics(accelNow, speedNorm, dt);
   }
 
+  /** Ground under a point, ignoring anything more than a kerb above the wheels (house steps and stairs). */
+  private groundUnder(groundHeightAt: GroundAt, x: number, z: number): number | null {
+    return groundHeightAt(x, z, this.position.y - CONFIG.world.stepUp + 0.08);
+  }
+
+  /** Ride the terrain: height from the ground under the wheels, nose and side tilt from front/back and left/right. */
+  private followGround(groundHeightAt: GroundAt, dt: number): void {
+    const half = this.id === 'car' ? 1.3 : 0.65; // half the wheelbase
+    const side = this.id === 'car' ? 0.75 : 0.01;
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = -fz, rz = fx;
+    const at = (u: number, v: number) =>
+      this.groundUnder(groundHeightAt, this.position.x + fx * u + rx * v, this.position.z + fz * u + rz * v) ?? this.position.y;
+    const front = at(half, 0), back = at(-half, 0), right = at(0, side), left = at(0, -side);
+    const k = Math.min(1, dt * 10);
+    this.position.y += ((front + back) / 2 - this.position.y) * k;
+    this.slopePitch += (Math.atan2(front - back, half * 2) - this.slopePitch) * k;
+    this.slopeRoll += (this.id === 'car' ? Math.atan2(right - left, side * 2) - this.slopeRoll : -this.slopeRoll) * k;
+  }
+
   protected syncTransform(): void {
     this.group.position.copy(this.position);
-    this.group.rotation.y = this.yaw;
+    this.group.rotation.set(this.slopePitch, this.yaw, this.slopeRoll, 'YXZ');
   }
 
   protected updateCamera(

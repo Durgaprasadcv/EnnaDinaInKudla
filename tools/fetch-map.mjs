@@ -1,85 +1,64 @@
-// Downloads OpenStreetMap data and elevation around the point in map.local.json (gitignored).
-// Run: node tools/fetch-map.mjs   Safe to stop and rerun: finished files are kept.
-// Requests cover large blocks on a fixed 0.025 degree grid (about 2.7 km), so the servers never see the centre point.
-import fs from 'node:fs';
-import path from 'node:path';
+// Download OpenStreetMap features and elevation around map.local.json's centre into public/map-local/raw/.
+// Run on the owner's PC: `npm run map:fetch`. Resumable: chunks already on disk are skipped.
+// Both folders are gitignored; nothing here is ever committed.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { CHUNK, DEM_ZOOM, RAW, chunksInRadius, lat2tile, lon2tile, projector, readConfig } from './map-common.mjs';
 
-const { lat, lon, radiusKm } = JSON.parse(fs.readFileSync('map.local.json', 'utf8'));
-const OUT = 'public/map-local/raw';
-fs.mkdirSync(OUT, { recursive: true });
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const DEM_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const STEP = 0.025;
-const dLat = radiusKm / 110.6;
-const dLon = radiusKm / (111.32 * Math.cos((lat * Math.PI) / 180));
-const cells = (min, max) => {
-  const list = [];
-  for (let i = Math.floor(min / STEP); i * STEP < max; i++) list.push(i);
-  return list;
-};
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const save = (file, data) => {
-  fs.writeFileSync(`${file}.part`, data);
-  fs.renameSync(`${file}.part`, file);
-};
-
-const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-let failed = 0;
-
-async function get(url, options, tries = 6) {
-  for (let i = 0; i < tries; i++) {
+async function get(url, init, attempts = 6) {
+  for (let i = 1; ; i++) {
     try {
-      const target = Array.isArray(url) ? url[i % url.length] : url;
-      const res = await fetch(target, { ...options, signal: AbortSignal.timeout(75_000) });
-      if (res.ok) return Buffer.from(await res.arrayBuffer());
-      console.log(`  ${res.status}, retrying`);
-    } catch (error) {
-      console.log(`  ${error.name}, retrying`);
+      const res = await fetch(url, init);
+      if (res.ok) return res;
+      if (![429, 502, 503, 504].includes(res.status) || i === attempts) throw new Error(`${res.status} ${res.statusText}`);
+    } catch (err) {
+      if (i === attempts) throw err;
     }
-    await sleep(4_000 * (i + 1));
+    await sleep(2000 * 2 ** i); // back off: 4 s, 8 s, 16 s ...
   }
-  failed++;
-  return null;
 }
 
-// Nearest blocks first, so the home area is playable before the rest arrives
-const blocks = cells(lat - dLat, lat + dLat).flatMap((a) => cells(lon - dLon, lon + dLon).map((b) => [a, b]));
-const from = ([a, b]) => Math.hypot((a + 0.5) * STEP - lat, (b + 0.5) * STEP - lon);
-blocks.sort((p, q) => from(p) - from(q));
-console.log(`${blocks.length} blocks`);
-for (const [a, b] of blocks) {
-  const file = path.join(OUT, `osm_${a}_${b}.json`);
-  if (fs.existsSync(file)) continue;
-  const box = [a * STEP, b * STEP, (a + 1) * STEP, (b + 1) * STEP].map((v) => v.toFixed(4)).join(',');
-  const query = `[out:json][timeout:60][bbox:${box}];(way[highway];way[building];way[natural~"^(water|wood|beach|coastline|scrub)$"];way[waterway=riverbank];way[landuse~"^(forest|grass|meadow|farmland|orchard)$"];way[leisure=park];relation[natural=water];);out geom qt;`;
-  const data = await get(SERVERS, {
-    method: 'POST',
-    headers: { 'User-Agent': 'browser-game-map-tool/1.0', 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ data: query }),
-  });
-  if (!data) continue;
-  const parsed = JSON.parse(data);
-  if (parsed.remark) { // the server ran out of time part-way
-    console.log(`osm ${a} ${b}: incomplete, left for the next run`);
-    failed++;
-    continue;
-  }
-  save(file, data);
-  console.log(`osm ${a} ${b}: ${parsed.elements.length} items`);
-  await sleep(4_000);
+const cfg = readConfig();
+const radiusM = cfg.radiusKm * 1000;
+const { toLatLon } = projector(cfg);
+mkdirSync(RAW, { recursive: true });
+
+// 1. OpenStreetMap, one Overpass query per 500 m chunk
+const chunks = chunksInRadius(radiusM);
+let done = 0;
+for (const [i, j] of chunks) {
+  const file = `${RAW}/osm_${i}_${j}.json`;
+  done++;
+  if (existsSync(file)) continue;
+  const [n, w] = toLatLon(i * CHUNK, j * CHUNK);
+  const [s, e] = toLatLon((i + 1) * CHUNK, (j + 1) * CHUNK);
+  const bb = `(${s},${w},${n},${e})`;
+  const query = `[out:json][timeout:90];(
+    way["highway"]${bb}; way["building"]${bb};
+    way["natural"~"^(water|beach|sand|wood|scrub)$"]${bb}; way["waterway"="riverbank"]${bb};
+    way["landuse"~"^(grass|forest|meadow|orchard|farmland|recreation_ground)$"]${bb}; way["leisure"="park"]${bb};
+  ); out tags geom;`;
+  const res = await get(OVERPASS, { method: 'POST', body: new URLSearchParams({ data: query }) });
+  writeFileSync(file, await res.text());
+  console.log(`osm ${done}/${chunks.length} chunk ${i},${j}`);
+  await sleep(1500); // be polite to the shared public server
 }
 
-// Terrarium elevation, zoom 13: about 19 m per pixel here
-const Z = 13;
-const tileX = (l) => Math.floor(((l + 180) / 360) * 2 ** Z);
-const tileY = (l) => Math.floor(((1 - Math.asinh(Math.tan((l * Math.PI) / 180)) / Math.PI) / 2) * 2 ** Z);
-for (let x = tileX(lon - dLon); x <= tileX(lon + dLon); x++) {
-  for (let y = tileY(lat + dLat); y <= tileY(lat - dLat); y++) {
-    const file = path.join(OUT, `dem_${Z}_${x}_${y}.png`);
-    if (fs.existsSync(file)) continue;
-    const data = await get(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${x}/${y}.png`);
-    if (data) save(file, data);
-    await sleep(300);
+// 2. Elevation tiles covering the whole circle
+const [nLat, wLon] = toLatLon(-radiusM, -radiusM);
+const [sLat, eLon] = toLatLon(radiusM, radiusM);
+const x0 = Math.floor(lon2tile(wLon, DEM_ZOOM)), x1 = Math.floor(lon2tile(eLon, DEM_ZOOM));
+const y0 = Math.floor(lat2tile(nLat, DEM_ZOOM)), y1 = Math.floor(lat2tile(sLat, DEM_ZOOM));
+for (let x = x0; x <= x1; x++) {
+  for (let y = y0; y <= y1; y++) {
+    const file = `${RAW}/dem_${DEM_ZOOM}_${x}_${y}.png`;
+    if (existsSync(file)) continue;
+    const res = await get(DEM_URL(DEM_ZOOM, x, y));
+    writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+    console.log(`elevation ${x},${y}`);
   }
 }
-console.log(failed ? `Finished with ${failed} missing. Run again to fill them in.` : 'Finished.');
-process.exitCode = failed ? 1 : 0;
+console.log(`Done. ${chunks.length} OSM chunks and elevation in ${RAW}. Next: npm run map:bake`);

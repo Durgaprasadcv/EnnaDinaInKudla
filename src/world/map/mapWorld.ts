@@ -1,0 +1,255 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { AABBCollider } from '../../core/types';
+import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
+
+/** Baked by tools/bake-map.mjs into the gitignored public/map-local/. Metres from home, +X east, -Z north. */
+export interface MapManifest {
+  version: 1;
+  tileSize: number;
+  grid: number;
+  radiusM: number;
+  tiles: string[];
+  overview: Array<{ w: number; p: number[] }>; // [x, z, ...], main roads only, for the minimap
+}
+interface MapTileData {
+  id: string;
+  i: number;
+  j: number;
+  heights: number[]; // grid x grid, row by row from the tile's north-west corner
+  roads: Array<{ w: number; p: number[] }>; // [x, y, z, ...]
+  buildings: Array<{ h: number; y: number; p: number[] }>; // footprint [x, z, ...], base height y
+  areas: Array<{ k: 'water' | 'sand' | 'green'; y: number; p: number[] }>;
+}
+interface LoadedTile {
+  data: MapTileData;
+  group: THREE.Group;
+  colliders: AABBCollider[];
+  blockers: AABBCollider[];
+}
+
+const KEEP = 2; // tiles further than this (in tiles) from the player are unloaded
+const groundMat = new THREE.MeshStandardMaterial({ color: '#5f9a4a', roughness: 0.95 });
+const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }); // ribbon winding follows travel direction
+const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+const areaMats = {
+  water: new THREE.MeshStandardMaterial({ color: '#2b82a8', roughness: 0.25, metalness: 0.1 }),
+  sand: new THREE.MeshStandardMaterial({ color: '#e3cf9a', roughness: 1 }),
+  green: new THREE.MeshStandardMaterial({ color: '#4c8a3c', roughness: 1 }),
+};
+const ASPHALT = new THREE.Color('#3a3f45');
+const PATH = new THREE.Color('#9c8f7a');
+const CONCRETE = new THREE.Color('#b9b4aa');
+
+/** The real neighbourhood, if the owner has baked one locally; otherwise null and the game keeps the road loop. */
+export async function loadLocalMap(): Promise<MapWorld | null> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}map-local/manifest.json`);
+    if (!res.ok) return null;
+    const manifest = (await res.json()) as MapManifest; // the dev server answers index.html when missing: json() throws
+    if (manifest.version !== 1) return null;
+    const map = new MapWorld(manifest);
+    await map.loadAround(0, 0);
+    return map;
+  } catch {
+    return null;
+  }
+}
+
+export class MapWorld {
+  readonly group = new THREE.Group();
+  private readonly known: Set<string>;
+  private readonly loaded = new Map<string, LoadedTile>();
+  private readonly pending = new Set<string>();
+  /** Live arrays from the world snapshot; tiles add and remove their own colliders in place. */
+  private solid: AABBCollider[] = [];
+  private blockers: AABBCollider[] = [];
+
+  constructor(readonly manifest: MapManifest) {
+    this.group.name = 'real_map';
+    this.known = new Set(manifest.tiles);
+  }
+
+  attach(solid: AABBCollider[], blockers: AABBCollider[]): void {
+    this.solid = solid;
+    this.blockers = blockers;
+    for (const t of this.loaded.values()) {
+      solid.push(...t.colliders);
+      blockers.push(...t.blockers);
+    }
+  }
+
+  /** Real ground height, relative to home; null outside the map (the soft edge wall) or on a tile still loading. */
+  heightAt = (x: number, z: number): number | null => {
+    const { tileSize: s, grid: g, radiusM } = this.manifest;
+    if (Math.hypot(x, z) > radiusM) return null;
+    const i = Math.floor(x / s), j = Math.floor(z / s);
+    const tile = this.loaded.get(`${i}_${j}`);
+    if (!tile) return null;
+    const fx = ((x - i * s) / s) * (g - 1), fz = ((z - j * s) / s) * (g - 1);
+    const a = Math.min(g - 2, Math.floor(fx)), b = Math.min(g - 2, Math.floor(fz));
+    const tx = fx - a, tz = fz - b, h = tile.data.heights;
+    const top = h[b * g + a] * (1 - tx) + h[b * g + a + 1] * tx;
+    const bottom = h[(b + 1) * g + a] * (1 - tx) + h[(b + 1) * g + a + 1] * tx;
+    return top * (1 - tz) + bottom * tz;
+  };
+
+  /** Distance from home to the edge of the map, for the turn-back message. */
+  distanceToEdge(x: number, z: number): number {
+    return this.manifest.radiusM - Math.hypot(x, z);
+  }
+
+  /** Load the 3 x 3 tiles around a point and wait for them (used before the game starts). */
+  async loadAround(x: number, z: number): Promise<void> {
+    await Promise.all(this.wanted(x, z).map((id) => this.load(id)));
+  }
+
+  /** Call every frame with the player's or vehicle's position. Loads nearby tiles, unloads far ones. */
+  update(x: number, z: number): void {
+    for (const id of this.wanted(x, z)) if (!this.loaded.has(id)) void this.load(id);
+    const s = this.manifest.tileSize;
+    const ci = Math.floor(x / s), cj = Math.floor(z / s);
+    for (const [id, t] of this.loaded) {
+      if (Math.max(Math.abs(t.data.i - ci), Math.abs(t.data.j - cj)) > KEEP) this.unload(id, t);
+    }
+  }
+
+  private wanted(x: number, z: number): string[] {
+    const s = this.manifest.tileSize;
+    const ci = Math.floor(x / s), cj = Math.floor(z / s);
+    const ids: string[] = [];
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      const id = `${ci + di}_${cj + dj}`;
+      if (this.known.has(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  private async load(id: string): Promise<void> {
+    if (this.loaded.has(id) || this.pending.has(id)) return;
+    this.pending.add(id);
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}map-local/tiles/${id}.json`);
+      const tile = this.build((await res.json()) as MapTileData);
+      this.loaded.set(id, tile);
+      this.group.add(tile.group);
+      this.solid.push(...tile.colliders);
+      this.blockers.push(...tile.blockers);
+    } catch (err) {
+      console.warn(`map tile ${id} failed to load`, err);
+    } finally {
+      this.pending.delete(id);
+    }
+  }
+
+  private unload(id: string, t: LoadedTile): void {
+    this.loaded.delete(id);
+    this.group.remove(t.group);
+    t.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    const gone = new Set<AABBCollider>([...t.colliders, ...t.blockers]);
+    for (const list of [this.solid, this.blockers]) {
+      for (let k = list.length - 1; k >= 0; k--) if (gone.has(list[k])) list.splice(k, 1);
+    }
+  }
+
+  private build(d: MapTileData): LoadedTile {
+    const group = new THREE.Group();
+    group.name = `map_tile_${d.id}`;
+    const colliders: AABBCollider[] = [];
+    const blockers: AABBCollider[] = [];
+    const { tileSize: s, grid: g } = this.manifest;
+
+    // Ground: one height grid per tile; neighbouring tiles share edge samples, so there are no seams
+    const ground = new THREE.PlaneGeometry(s, s, g - 1, g - 1);
+    ground.rotateX(-Math.PI / 2);
+    const gp = ground.attributes.position;
+    for (let k = 0; k < gp.count; k++) gp.setY(k, d.heights[k]);
+    ground.translate(d.i * s + s / 2, 0, d.j * s + s / 2);
+    ground.computeVertexNormals();
+    const groundMesh = new THREE.Mesh(ground, groundMat);
+    groundMesh.receiveShadow = true;
+    group.add(groundMesh);
+
+    // Roads: flat ribbons that follow the baked heights
+    const pos: number[] = [], col: number[] = [], idx: number[] = [];
+    for (const r of d.roads) {
+      const n = r.p.length / 3, c = r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
+      for (let k = 0; k < n; k++) {
+        const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
+        let dx = r.p[b * 3] - r.p[a * 3], dz = r.p[b * 3 + 2] - r.p[a * 3 + 2];
+        const len = Math.hypot(dx, dz) || 1;
+        dx /= len; dz /= len;
+        const [x, y, z] = [r.p[k * 3], r.p[k * 3 + 1], r.p[k * 3 + 2]];
+        pos.push(x - dz * r.w / 2, y, z + dx * r.w / 2, x + dz * r.w / 2, y, z - dx * r.w / 2);
+        col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+        if (k > 0) {
+          const v = start + k * 2;
+          idx.push(v - 2, v - 1, v, v - 1, v + 1, v);
+        }
+      }
+    }
+    if (idx.length) {
+      const roads = new THREE.BufferGeometry();
+      roads.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      roads.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      roads.setIndex(idx);
+      roads.computeVertexNormals();
+      const mesh = new THREE.Mesh(roads, roadMat);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+
+    // Buildings: extruded footprints in Kudla paint, tiled roofs on small houses, merged into one mesh
+    const parts: THREE.BufferGeometry[] = [];
+    const wall = new THREE.Color(), roof = new THREE.Color();
+    d.buildings.forEach((b, n) => {
+      const shape = new THREE.Shape();
+      for (let k = 0; k < b.p.length; k += 2) (k ? shape.lineTo : shape.moveTo).call(shape, b.p[k], -b.p[k + 1]);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, b.y, 0);
+      const seed = d.i * 7919 + d.j * 104729 + n;
+      const area = Math.abs(THREE.ShapeUtils.area(shape.getPoints()));
+      wall.set(pick(KUDLA_WALLS, seed));
+      roof.copy(area < 160 ? new THREE.Color(pick(KUDLA_ROOFS, seed)) : CONCRETE);
+      const nrm = geo.attributes.normal, colors: number[] = [];
+      for (let k = 0; k < nrm.count; k++) {
+        const c = nrm.getY(k) > 0.5 ? roof : wall;
+        colors.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      parts.push(geo.index ? geo.toNonIndexed() : geo);
+
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let k = 0; k < b.p.length; k += 2) {
+        minX = Math.min(minX, b.p[k]); maxX = Math.max(maxX, b.p[k]);
+        minZ = Math.min(minZ, b.p[k + 1]); maxZ = Math.max(maxZ, b.p[k + 1]);
+      }
+      const box: AABBCollider = { id: `map_${d.id}_${n}`, minX, maxX, minZ, maxZ, minY: b.y - 0.5, maxY: b.y + b.h, poly: b.p };
+      colliders.push(box);
+      // ponytail: the camera ray only knows boxes, so only box-like buildings block it; polygon camera rays if clipping shows
+      if (area / ((maxX - minX) * (maxZ - minZ)) > 0.7) blockers.push(box);
+    });
+    if (parts.length) {
+      const mesh = new THREE.Mesh(mergeGeometries(parts), buildingMat);
+      parts.forEach((p) => p.dispose());
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+
+    // Water, beach sand and green areas: flat shapes just above the ground
+    for (const a of d.areas) {
+      const shape = new THREE.Shape();
+      for (let k = 0; k < a.p.length; k += 2) (k ? shape.lineTo : shape.moveTo).call(shape, a.p[k], -a.p[k + 1]);
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, a.y + 0.03, 0);
+      const mesh = new THREE.Mesh(geo, areaMats[a.k]);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+
+    return { data: d, group, colliders, blockers };
+  }
+}

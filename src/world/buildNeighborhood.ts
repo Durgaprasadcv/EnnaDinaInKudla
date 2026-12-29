@@ -115,6 +115,34 @@ function createNeighborHouse(
   return g;
 }
 
+/** Tiled surface variation with no external imagery or geographic information. */
+function surfaceGrain(repeatX: number, repeatY: number, contrast: number): THREE.DataTexture {
+  const size = 128;
+  const rgba = new Uint8Array(size * size * 4);
+  let seed = 22171;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const u = x * 2 * Math.PI / size;
+      const v = y * 2 * Math.PI / size;
+      const variation = 0.50 + 0.23 * Math.sin(3 * u + 2 * v) * Math.cos(2 * u - 3 * v);
+      const shade = 255 - contrast * (variation + (seed / 4294967296 - 0.5) * 0.44);
+      const index = (y * size + x) * 4;
+      rgba[index] = rgba[index + 1] = rgba[index + 2] = shade;
+      rgba[index + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(rgba, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeatX, repeatY);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function buildNeighborhood(): NeighborhoodBuildResult {
   const group = new THREE.Group();
   group.name = 'neighborhood';
@@ -127,7 +155,7 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
   // Main lush terrain ground
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(240, 240),
-    new THREE.MeshStandardMaterial({ color: '#7ea862', roughness: 0.96 })
+    new THREE.MeshStandardMaterial({ color: '#809768', roughness: 0.96, map: surfaceGrain(38, 38, 54) })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
@@ -137,7 +165,7 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
   // Coastal Kudla beach + Arabian Sea strip on the far west side
   const sand = new THREE.Mesh(
     new THREE.PlaneGeometry(36, 240),
-    new THREE.MeshStandardMaterial({ color: '#e4cfa2', roughness: 0.95 })
+    new THREE.MeshStandardMaterial({ color: '#e4cfa2', roughness: 0.95, map: surfaceGrain(6, 38, 33) })
   );
   sand.rotation.x = -Math.PI / 2;
   sand.position.set(-88, -0.01, 0);
@@ -159,29 +187,27 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
   const centerX = (roadCenterEastX + roadCenterWestX) / 2;
   const centerZ = (roadCenterSouthZ + roadCenterNorthZ) / 2;
 
-  // South straight
-  addSimpleBox(group, southLen, 0.04, roadWidth, centerX, 0.0, roadCenterSouthZ, asphaltColor, {
-    castShadow: false,
-    roughness: 0.92,
+  const asphalt = (width: number, length: number) => new THREE.MeshStandardMaterial({
+    color: asphaltColor,
+    roughness: 0.94,
+    map: surfaceGrain(width / 5, length / 5, 35),
   });
-  // North straight
-  addSimpleBox(group, southLen, 0.04, roadWidth, centerX, 0.0, roadCenterNorthZ, asphaltColor, {
-    castShadow: false,
-    roughness: 0.92,
-  });
-  // East straight
-  addSimpleBox(group, roadWidth, 0.04, sideLen, roadCenterEastX, 0.0, centerZ, asphaltColor, {
-    castShadow: false,
-    roughness: 0.92,
-  });
-  // West straight
-  addSimpleBox(group, roadWidth, 0.04, sideLen, roadCenterWestX, 0.0, centerZ, asphaltColor, {
-    castShadow: false,
-    roughness: 0.92,
-  });
+  const eastWestAsphalt = asphalt(southLen, roadWidth);
+  const northSouthAsphalt = asphalt(roadWidth, sideLen);
+  const road = (w: number, d: number, x: number, z: number, material: THREE.MeshStandardMaterial, y: number) => {
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+    surface.rotation.x = -Math.PI / 2;
+    surface.position.set(x, y, z);
+    surface.receiveShadow = true;
+    group.add(surface);
+  };
+  road(southLen, roadWidth, centerX, roadCenterSouthZ, eastWestAsphalt, 0.02);
+  road(southLen, roadWidth, centerX, roadCenterNorthZ, eastWestAsphalt, 0.02);
+  road(roadWidth, sideLen, roadCenterEastX, centerZ, northSouthAsphalt, 0.019);
+  road(roadWidth, sideLen, roadCenterWestX, centerZ, northSouthAsphalt, 0.019);
 
   // Dashed yellow road centerlines
-  const stripeMat = new THREE.MeshBasicMaterial({ color: '#f3c65f' });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: '#d4b371' });
   for (let x = roadCenterWestX + 6; x <= roadCenterEastX - 6; x += 6) {
     const s1 = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.2), stripeMat);
     s1.rotation.x = -Math.PI / 2;

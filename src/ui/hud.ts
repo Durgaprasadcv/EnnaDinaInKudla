@@ -68,18 +68,19 @@ export class Hud {
       </div>
 
       <div class="hud-top-center">
-        <div class="notice-toast hidden" id="hud-notice"></div>
+        <div class="notice-toast hidden" id="hud-notice" role="status"></div>
       </div>
 
       <div class="hud-top-right">
         <div class="minimap-wrap">
+          <div class="minimap-heading"><span>Neighborhood</span><span aria-hidden="true">N ↑</span></div>
           <canvas id="minimap-canvas" width="140" height="140" aria-label="Minimap with Home and Friend landmarks"></canvas>
         </div>
       </div>
 
       <div class="aim-reticle hidden" id="hud-reticle" aria-hidden="true"></div>
       <div class="hud-center-bottom">
-        <div class="opening-objective hidden" id="hud-objective"></div>
+        <div class="opening-objective hidden" id="hud-objective" role="status"></div>
         <div class="prompt-pill hidden" id="hud-prompt"></div>
       </div>
 
@@ -221,21 +222,22 @@ export class Hud {
     const atHome = Math.hypot(snapshot.playerX - homeX, snapshot.playerZ - homeZ) < 10;
     this.reticleEl.classList.toggle('hidden', !walking);
     this.objectiveEl.classList.toggle('hidden', !mounted && !walking);
-    this.objectiveEl.textContent = this.objectiveText ?? (mounted
+    const objective = this.objectiveText ?? (mounted
       ? atHome
         ? hasBothKeys ? 'Park and get out to switch vehicles' : 'Park and get out at home'
         : 'Follow the loop · Home is marked on the minimap'
       : snapshot.heldKeys.length ? 'Head down to the courtyard' : 'Choose a key on your desk');
+    if (this.objectiveEl.textContent !== objective) this.objectiveEl.textContent = objective;
 
     if (!snapshot.paused && snapshot.prompt) {
-      this.promptEl.textContent = snapshot.prompt;
+      if (this.promptEl.textContent !== snapshot.prompt) this.promptEl.textContent = snapshot.prompt;
       this.promptEl.classList.remove('hidden');
     } else {
       this.promptEl.classList.add('hidden');
     }
 
     if (!snapshot.paused && snapshot.notice) {
-      this.noticeEl.textContent = snapshot.notice;
+      if (this.noticeEl.textContent !== snapshot.notice) this.noticeEl.textContent = snapshot.notice;
       this.noticeEl.classList.remove('hidden');
     } else {
       this.noticeEl.classList.add('hidden');
@@ -284,18 +286,18 @@ export class Hud {
     const toY = (wz: number) => h / 2 + ((wz - focusZ) / worldSpan) * h;
 
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#537e47';
+    ctx.fillStyle = '#41594a';
     ctx.fillRect(0, 0, w, h);
 
     // Coastal sea edge on west
-    ctx.fillStyle = '#2b82a8';
+    ctx.fillStyle = '#285765';
     ctx.fillRect(0, 0, Math.max(0, toX(CONFIG.world.oceanEdgeX)), h);
 
     // Road loop
     const { roadCenterSouthZ, roadCenterNorthZ, roadCenterEastX, roadCenterWestX, roadWidth } =
       CONFIG.neighborhood;
     const rw = Math.max(2, (roadWidth / worldSpan) * w);
-    ctx.strokeStyle = '#3c424a';
+    ctx.strokeStyle = '#26343a';
     ctx.lineWidth = rw;
     ctx.strokeRect(
       toX(roadCenterWestX),
@@ -309,7 +311,7 @@ export class Hud {
     ctx.fillRect(toX(hMinX + 0.2), toY(hMaxZ), toX(hMaxX - 0.2) - toX(hMinX + 0.2), toY(roadCenterSouthZ) - toY(hMaxZ));
 
     // House footprint, one rectangle per room (and porch)
-    ctx.fillStyle = '#b34b32';
+    ctx.fillStyle = '#b57454';
     for (const r of rects) {
       ctx.fillRect(toX(r.minX), toY(r.minZ), toX(r.maxX) - toX(r.minX), toY(r.maxZ) - toY(r.minZ));
     }

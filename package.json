@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check:route": "esbuild tests/route.check.ts --bundle --platform=node --outfile=node_modules/.cache/route.check.cjs --log-level=error && node node_modules/.cache/route.check.cjs"
+    "check:route": "esbuild tests/route.check.ts --bundle --platform=node --outfile=node_modules/.cache/route.check.cjs --log-level=error && node node_modules/.cache/route.check.cjs",
+    "map:fetch": "node tools/fetch-map.mjs",
+    "map:bake": "node tools/bake-map.mjs",
+    "map:fake": "node tools/fake-map.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"

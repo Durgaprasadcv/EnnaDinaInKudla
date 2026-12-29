@@ -8,7 +8,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    sourcemap: false,
     copyPublicDir: false, // public/ holds only the private local map, which must never reach dist/
   },
 });
