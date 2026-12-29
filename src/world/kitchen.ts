@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Interactable } from '../core/types';
+import { keepMoving } from './mergeStatic';
 
 export interface Kitchen {
   interactables: Interactable[];
@@ -24,7 +25,7 @@ function box(parent: THREE.Object3D, size: [number, number, number], pos: [numbe
 
 /** Fridge door, chai on the stove and a running tap, placed on the layout's fridge and counters. */
 export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
-  const g = new THREE.Group();
+  const g = keepMoving(new THREE.Group());
   g.position.y = floorY;
   parent.add(g);
 

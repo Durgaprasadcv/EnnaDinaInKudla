@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../core/types';
 import { CONFIG } from '../core/config';
+import { keepMoving, mergeStatic } from './mergeStatic';
 
 /** Named places, shared with the HUD minimap labels. */
 export const LANDMARKS: ReadonlyArray<{ label: string; x: number; z: number }> = [
@@ -166,7 +167,8 @@ export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): 
   };
 
   const autos = [0, perimeter / 3, (2 * perimeter) / 3].map((start, i) => {
-    const mesh = autoRickshaw();
+    const mesh = keepMoving(autoRickshaw());
+    mergeStatic(mesh);
     group.add(mesh);
     const col: AABBCollider = { id: `auto_${i}`, minX: 0, maxX: 0, minZ: 0, maxZ: 0, maxY: 2 };
     colliders.push(col);

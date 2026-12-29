@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABBCollider, HouseLayoutSpec, IndoorRect } from '../core/types';
 import { buildKitchen, type Kitchen } from './kitchen';
+import { keepMoving, mergeStatic } from './mergeStatic';
 
 export interface HouseBuildResult {
   group: THREE.Group;
@@ -460,7 +461,7 @@ function buildProp(prop: HouseLayoutSpec['props'][number]): THREE.Group {
       for (const x of [-1, 1]) for (const z of [-1, 1]) addBox(g, 0.035, 0.45, 0.035, (x * (sx - 0.05)) / 2, 0.225, (z * (sz - 0.05)) / 2, '#e9e9e6');
       break;
     case 'swing': { // hammock seat on ropes from the canopy; faces local -Z
-      const hang = new THREE.Group(); // pivots at the rope tops
+      const hang = keepMoving(new THREE.Group()); // pivots at the rope tops
       hang.name = 'swing_pivot';
       hang.position.y = SWING_ROPE_TOP;
       for (const x of [-1, 1]) addBox(hang, 0.025, 2.1, 0.025, x * 0.18, 1.95 - SWING_ROPE_TOP, 0, '#e9e1cf').rotation.z = x * 0.14;
@@ -629,7 +630,7 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
     if (sy >= 1.0) cameraBlockers.push(box);
   }
 
-  const fan = new THREE.Group();
+  const fan = keepMoving(new THREE.Group());
   fan.position.set(10.1, topY - 0.3, -9.5);
   addBox(fan, 0.2, 0.12, 0.2, 0, 0, 0, '#3b3f44');
   for (let i = 0; i < 3; i++) {
@@ -649,6 +650,7 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
 
   const swing = group.getObjectByName('swing_pivot');
   const kitchen = buildKitchen(group, floorY);
+  mergeStatic(group);
 
   return {
     group,

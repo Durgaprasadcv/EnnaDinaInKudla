@@ -3,6 +3,7 @@ import type { AABBCollider, Vec3 } from '../core/types';
 import { CONFIG } from '../core/config';
 import { buildPeople, GREETINGS, type People } from './people';
 import { KUDLA_PLINTH, KUDLA_ROOFS, KUDLA_WALLS, pick } from './kudlaPaint';
+import { keepMoving, mergeStatic } from './mergeStatic';
 import { buildStreetLife, type Obstacle } from './streetLife';
 import { buildAvatar, poseAvatar, MY_LOOK, type AvatarRig } from '../core/avatar';
 
@@ -71,7 +72,8 @@ function createCoconutPalm(x: number, z: number, height: number, seed: number): 
     frond.add(blade);
     crown.add(frond);
   }
-  group.add(crown);
+  mergeStatic(crown);
+  group.add(keepMoving(crown));
 
   return { group, crown };
 }
@@ -436,6 +438,8 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     poseAvatar(w.rig, moving ? 'walk' : 'stand', w.phase, time, dt);
     Object.assign(w.col, { minX: px - 0.25, maxX: px + 0.25, minZ: pz - 0.25, maxZ: pz + 0.25 });
   };
+
+  mergeStatic(group);
 
   return {
     group,

@@ -60,6 +60,7 @@ function limb(rTop: number, rBot: number, len: number, m: THREE.Material, parent
 export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
   const root = new THREE.Group();
   root.name = 'avatar';
+  root.userData.moving = true; // see world/mergeStatic.ts
   const scaled = new THREE.Group();
   const s = look.heightM / 1.75;
   scaled.scale.setScalar(s);
