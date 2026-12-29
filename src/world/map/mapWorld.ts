@@ -496,8 +496,7 @@ export class MapWorld {
 
       const box: AABBCollider = { id: `map_${d.id}_${n}`, minX, maxX, minZ, maxZ, minY: foot, maxY: top, poly: b.p };
       colliders.push(box);
-      // ponytail: the camera ray only knows boxes, so only box-like buildings block it; polygon camera rays if clipping shows
-      if (filled > 0.7) blockers.push(box);
+      blockers.push(box); // the cameras test the true outline (rayIntoFootprint), so every building keeps the lens out
     });
     if (at.length) {
       const geometry = new THREE.BufferGeometry();

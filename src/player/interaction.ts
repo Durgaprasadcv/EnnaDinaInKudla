@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABBCollider, Interactable, Vec3 } from '../core/types';
 import { CONFIG } from '../core/config';
+import { rayIntoFootprint } from './collision';
 
 export class InteractionSystem {
   private interactables: Interactable[] = [];
@@ -10,7 +11,6 @@ export class InteractionSystem {
   private sight = new THREE.Ray();
   private bounds = new THREE.Box3();
   private hit = new THREE.Vector3();
-  private aim = new THREE.Vector3();
 
   register(item: Interactable): void {
     this.interactables.push(item);
@@ -88,10 +88,12 @@ export class InteractionSystem {
     if (distance < 0.001) return true;
     this.sight.direction.divideScalar(distance);
     return !blockers.some((box) => {
+      if (box.poly) {
+        const t = rayIntoFootprint(this.sight.origin, this.sight.direction, box);
+        return t !== null && t > 0 && t < distance - 0.04;
+      }
       this.bounds.min.set(box.minX, box.minY ?? 0, box.minZ);
       this.bounds.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
-      // The straight box around an angled wall reaches past it: whoever stands inside that box is beside the wall, not behind it
-      if (box.poly && this.bounds.containsPoint(this.aim.set(x, targetY, z))) return false;
       return !this.bounds.containsPoint(this.sight.origin) &&
         this.sight.intersectBox(this.bounds, this.hit) !== null &&
         this.hit.distanceTo(this.sight.origin) < distance - 0.04;

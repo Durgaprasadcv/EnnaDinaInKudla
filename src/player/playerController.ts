@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AABBCollider, InputState, KeyId, SeatSpec, Vec3, WorldSnapshot } from '../core/types';
 import { buildAvatar, poseAvatar, type AvatarPose } from '../core/avatar';
 import { CONFIG } from '../core/config';
-import { stepOnFoot, type Air } from './collision';
+import { rayIntoFootprint, stepOnFoot, type Air } from './collision';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -272,6 +272,14 @@ export class PlayerController {
     this.orbitRay.origin.copy(from);
     this.orbitRay.direction.copy(dir);
     for (const box of blockers) {
+      if (box.poly) {
+        // Rotated real-map buildings: test their true outline, then keep the lens a camera-width off the wall
+        if (box.maxX + radius < Math.min(from.x, from.x + dir.x * clear) || box.minX - radius > Math.max(from.x, from.x + dir.x * clear) ||
+            box.maxZ + radius < Math.min(from.z, from.z + dir.z * clear) || box.minZ - radius > Math.max(from.z, from.z + dir.z * clear)) continue;
+        const t = rayIntoFootprint(from, dir, box);
+        if (t !== null) clear = Math.min(clear, Math.max(0, t - radius - 0.02));
+        continue;
+      }
       this.orbitBox.min.set(box.minX, box.minY ?? 0, box.minZ);
       this.orbitBox.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
       this.orbitBox.expandByScalar(radius);

@@ -25,6 +25,36 @@ function nearestOnPoly(poly: readonly number[], x: number, z: number): { cx: num
   return { cx, cz, inside };
 }
 
+/**
+ * Where a ray first enters a building that has a rotated footprint (`box.poly`), treated as that outline extruded from
+ * minY to maxY: through a wall or down onto the roof. `dir` must be unit length. Null if it misses, 0 if it starts inside.
+ */
+export function rayIntoFootprint(o: Vec3, dir: Vec3, box: AABBCollider): number | null {
+  const poly = box.poly!;
+  const lo = box.minY ?? -Infinity, hi = box.maxY ?? Infinity;
+  const inPlan = (x: number, z: number) => nearestOnPoly(poly, x, z).inside;
+  if (o.y >= lo && o.y <= hi && inPlan(o.x, o.z)) return 0;
+  let best = Infinity;
+  // Walls: where the ray's ground track crosses each edge, at a height inside the building
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const ax = poly[j], az = poly[j + 1], ex = poly[i] - ax, ez = poly[i + 1] - az;
+    const den = dir.x * ez - dir.z * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((ax - o.x) * ez - (az - o.z) * ex) / den;
+    const u = ((ax - o.x) * dir.z - (az - o.z) * dir.x) / den;
+    if (t < 0 || t >= best || u < 0 || u > 1) continue;
+    const y = o.y + dir.y * t;
+    if (y >= lo && y <= hi) best = t;
+  }
+  // Roof (or floor): where the ray crosses the top or bottom plane inside the outline
+  for (const plane of [hi, lo]) {
+    if (!Number.isFinite(plane) || Math.abs(dir.y) < 1e-9) continue;
+    const t = (plane - o.y) / dir.y;
+    if (t >= 0 && t < best && inPlan(o.x + dir.x * t, o.z + dir.z * t)) best = t;
+  }
+  return best === Infinity ? null : best;
+}
+
 /** Push a circle out of a polygon footprint. */
 function pushOutOfPoly(pos: CirclePos, radius: number, poly: readonly number[]): void {
   const { cx, cz, inside } = nearestOnPoly(poly, pos.x, pos.z);

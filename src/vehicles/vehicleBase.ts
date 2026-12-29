@@ -9,7 +9,7 @@ import type {
   Vec3,
 } from '../core/types';
 import { CONFIG } from '../core/config';
-import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
+import { isCircleBlocked, rayIntoFootprint, resolveCircleCollisions } from '../player/collision';
 import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig } from '../core/avatar';
 
 type LampKind = 'head' | 'tail' | 'reverse' | 'left' | 'right'; // left/right: amber indicators
@@ -493,6 +493,15 @@ export abstract class VehicleBase {
       ray.direction.divideScalar(desiredDistance);
       let clearDistance = desiredDistance;
       for (const box of blockers) {
+        if (box.poly) {
+          // Rotated real-map buildings: their true outline, not the straight box around them
+          const reach = clearDistance + 0.2;
+          if (box.maxX < Math.min(ray.origin.x, ray.origin.x + ray.direction.x * reach) - 0.2 || box.minX > Math.max(ray.origin.x, ray.origin.x + ray.direction.x * reach) + 0.2 ||
+              box.maxZ < Math.min(ray.origin.z, ray.origin.z + ray.direction.z * reach) - 0.2 || box.minZ > Math.max(ray.origin.z, ray.origin.z + ray.direction.z * reach) + 0.2) continue;
+          const t = rayIntoFootprint(ray.origin, ray.direction, box);
+          if (t !== null && t > 0) clearDistance = Math.min(clearDistance, Math.max(0, t - 0.25));
+          continue;
+        }
         this.cameraBox.min.set(box.minX, box.minY ?? 0, box.minZ);
         this.cameraBox.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
         this.cameraBox.expandByScalar(0.18);
