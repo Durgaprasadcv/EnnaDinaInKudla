@@ -22,20 +22,19 @@ Use the host-provided URL first. Add a custom domain later if the owner wants on
 
 [Vite static deployment guide](https://vite.dev/guide/static-deploy)
 
-## Invite-only full-map site (owner's choice, 29 Dec 2026)
+## Full-map site for a few friends (owner's choice, 29 Dec 2026)
 
-The full 10 km map is centred on the owner's home, so it is published only behind a login. The public site keeps the
-map-free build.
+The full 10 km map is centred on the owner's home. The owner chose no login: the full-map site lives at a hard-to-guess
+address shared with a few people, and `build:full` tells search engines not to index it (`_headers` with X-Robots-Tag,
+and `robots.txt`). Anyone with the link can open it. The public site keeps the map-free build.
 
 | Site | Build | Who can open it |
 | --- | --- | --- |
 | `enna-dina-in-kudla.pages.dev` | `npm run build` (no map) | Anyone with the link |
-| `enna-dina-in-kudla-full.pages.dev` | `npm run build:full` (adds the baked map tiles, never the raw downloads) | Only emails on the Cloudflare Access list |
+| a hard-to-guess `<name>.pages.dev` | `npm run build:full` (adds the baked map tiles, never the raw downloads; not indexed) | Whoever the owner gives the link to |
 
 Rules:
-- Set up the Access login before the full map is ever uploaded: first publish the map-free build to the `-full`
-  project, protect it, check that a private browser window gets the login page, then publish `build:full`.
-- Protect both `enna-dina-in-kudla-full.pages.dev` and `*.enna-dina-in-kudla-full.pages.dev` (every upload also gets its
-  own preview address).
+- Never link to the full-map site from the public site, the README or anything indexed.
 - `npm run build` always empties `dist/`, so run it right before publishing the public site; never publish a
   `build:full` output there.
+- If the owner later wants a lock, Cloudflare Access can be added in front of the full-map site at any time.
