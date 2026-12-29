@@ -27,7 +27,7 @@ This backlog is a review draft. Track each item as **verified**, **needs review*
 | H | Review HUD and interaction prompts | UI | M2. Players can identify the held key, next action, speed, and available camera controls. |
 | I | Verify vehicle entry and exit | Core Gameplay | M2. Matching keys allow mounting. Speed and clearance rules prevent unsafe exits and show actionable prompts. |
 | J | Tune car handling from feedback | Core Gameplay | M2. Acceleration, braking, reverse, and turning feel controllable around the full loop and driveway. |
-| K | Tune motorcycle handling from feedback | Core Gameplay | M2. The bike steers more tightly, leans clearly, and remains controllable at low speed. |
+| K | Tune scooter handling from feedback | Core Gameplay | M2. The scooter (the `bike` id) steers more tightly than the car, leans only gently, and stays controllable at low speed. |
 | L | Verify the neighborhood loop | Core Gameplay | M2. Both vehicles can complete a lap and reach the driveway without catching on scenery or leaving the playable ground. |
 | M | Verify the minimap and HOME marker | UI | M2. The map makes the road loop and return route easy to follow in either vehicle. |
 | N | Test return home and swap | QA | M2. Start with each vehicle in a fresh run, complete the loop, return home, switch keys, and drive the other vehicle without reloading. |
@@ -60,6 +60,41 @@ Storyboard beats to review together:
 **Living world owner:** Core Gameplay owns traffic, pedestrians, time of day, and other runtime systems. The **World & Assets** agent owns environment layouts, landmarks, and modeled assets. Core integrates the world systems, UI communicates what the player can do, and QA checks that the environment behaves as expected.
 
 **Reference checklist:** Gather a desk-to-parking walkthrough, a rough floor plan or key measurements, approved player and vehicle references, and a short route sketch or street video. For a real street segment, mark the distinctive turns and buildings and describe the traffic, people, sounds, and time of day you want it to feel like. Use a single representative street to agree on the level of resemblance and activity before building out the rest of the neighborhood. The existing street-life work is available for review under item O.
+
+## Owner answers (29 Dec 2026)
+
+The owner played the demo and answered the questions below. These decisions set the targets for M2 polish.
+
+**Next build: polish the current demo first** (house placeholder and road loop), keep the street life, then do the real house (M3). Audience for the next build: **only the owner and the agents**, private.
+
+**Devices:** Windows PC in Chrome or Edge with keyboard and mouse, **and iPhone / iPad in Safari**. The iPhone/iPad target needs touch controls; see the new item below.
+
+**What feels off, and the fix direction:**
+
+| Area | Owner said | Fix direction | Item | Lead |
+| --- | --- | --- | --- | --- |
+| Mouse look | Too fast | Lower walking and seated look sensitivity; keep pointer lock and drag fallback. | C, E | Core Gameplay |
+| Walking camera | Too close | Pull the follow camera further back, keeping wall clearance. | C | Core Gameplay |
+| Car and scooter chase camera | Not right | Steadier chase camera with less swing; recheck height and distance for the Jimny and the scooter. | C | Core Gameplay |
+| Vehicle speed | Too fast | Lower top speed and acceleration for both vehicles to suit the small loop. | J, K | Core Gameplay |
+| Turning | Too twitchy | Slower steering response and less turn rate at speed for both vehicles. | J, K | Core Gameplay |
+| Scooter lean | Leans too much | Reduce the lean; it is a family scooter, not a racing bike. | K | Core Gameplay |
+| Keys | Hard to find and pick | Make the hook easier to spot and target; clearer prompt for each key. | G, H | Core Gameplay + UI |
+| Way out of the house | Unclear | Make the route from the desk to the front door and driveway obvious (lighting, open path, a cue). | F, H | World & Assets + UI |
+| Getting in and out | Unclear | Clearer enter and exit prompts, including why an exit is refused. | I, H | Core Gameplay + UI |
+| Way home | Hard to find | Make HOME and the route back easy to follow on the minimap. | M | UI |
+
+**New item: touch controls (M2, UI + Core Gameplay).** On iPhone and iPad, show an on-screen joystick, look by dragging, and buttons for interact, exit, handbrake, camera and horn. Done when the whole V1 acceptance run can be played in iPad Safari.
+
+**Look and resemblance (U, X):** **stylized but recognisable.** Keep the low-poly style and match the owner's real skin tone, hair, beard, glasses, height and usual clothes from a photo. Vehicles are already decided: the owner's **Ather Rizta scooter in red and white**, and a **Suzuki Jimny 5-door in kinetic yellow** with a black roof. Use the owner's real vehicles' shapes and colours, but no brand logos.
+
+**Real house (R–T):** the owner will send a **walkthrough video** from the desk to the parking spot. Status: waiting for assets.
+
+**Real neighbourhood (V, W):** map **the owner's street and nearby area**. The owner will share the area name or a map link. Status: waiting for assets.
+
+**Friend's car (Y):** walk up to the friend and press E, and **the friend hands over the car keys**. This is M4 and needs a friend character and a third key and vehicle.
+
+**Still open:** which browser and device to test the iPad build on, and the photos for the character look.
 
 ## Questions for the project owner
 
