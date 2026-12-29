@@ -166,6 +166,45 @@ export class Hud {
     });
   }
 
+  private realMap: { roads: ReadonlyArray<{ w: number; p: number[] }>; route: readonly number[]; friend: readonly number[] } | null = null;
+  /** Draw the owner's real streets on the minimap instead of the practice loop. */
+  setRealMap(roads: ReadonlyArray<{ w: number; p: number[] }>, route: readonly number[], friend: readonly number[]): void {
+    this.realMap = { roads, route, friend };
+    const credit = document.createElement('div');
+    credit.className = 'map-credit';
+    credit.textContent = 'Map data © OpenStreetMap contributors';
+    this.pauseOverlayEl.querySelector('.pause-card')?.append(credit); // required by the map licence
+  }
+
+  private nearRoads: { x: number; z: number; roads: ReadonlyArray<{ w: number; p: number[] }> } | null = null;
+
+  private drawRealRoads(ctx: CanvasRenderingContext2D, toX: (x: number) => number, toY: (z: number) => number, size: number, at: HudSnapshot): void {
+    // The map holds thousands of roads: keep a short list of those around, and renew it every 150 m
+    if (!this.nearRoads || Math.hypot(this.nearRoads.x - at.playerX, this.nearRoads.z - at.playerZ) > 150) {
+      const close = (p: number[]): boolean => {
+        for (let i = 0; i < p.length; i += 2) if (Math.abs(p[i] - at.playerX) < 600 && Math.abs(p[i + 1] - at.playerZ) < 600) return true;
+        return false;
+      };
+      this.nearRoads = { x: at.playerX, z: at.playerZ, roads: this.realMap!.roads.filter((road) => close(road.p)) };
+    }
+    const line = (p: readonly number[], step: number, width: number, color: string): void => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      let drawing = false;
+      for (let i = 0; i + step <= p.length; i += step) {
+        const x = toX(p[i]), y = toY(p[i + step - 1]);
+        if (x < -size || x > size * 2 || y < -size || y > size * 2) { drawing = false; continue; }
+        if (drawing) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+        drawing = true;
+      }
+      ctx.stroke();
+    };
+    for (const r of this.nearRoads.roads) line(r.p, 2, r.w >= 7 ? 2.6 : 1.5, '#1f2c32');
+    line(this.realMap!.route, 3, 2, '#9af3a0');
+  }
+
   private clockEl?: HTMLElement;
   private objectiveText: string | null = null;
   /** Next-step line chosen by the game (it follows the guide marker); null falls back to the default. */
@@ -225,7 +264,7 @@ export class Hud {
     const objective = this.objectiveText ?? (mounted
       ? atHome
         ? hasBothKeys ? 'Park and get out to switch vehicles' : 'Park and get out at home'
-        : 'Follow the loop · Home is marked on the minimap'
+        : 'Drive around · Home is marked on the minimap'
       : snapshot.heldKeys.length ? 'Head down to the courtyard' : 'Choose a key on your desk');
     if (this.objectiveEl.textContent !== objective) this.objectiveEl.textContent = objective;
 
@@ -270,7 +309,8 @@ export class Hud {
       (rect) => data.playerX >= rect.minX && data.playerX <= rect.maxX &&
         data.playerZ >= rect.minZ && data.playerZ <= rect.maxZ
     );
-    const targetSpan = indoors ? 42 : 165;
+    const real = this.realMap;
+    const targetSpan = indoors ? 42 : real ? 520 : 165;
     this.minimapSpan += (targetSpan - this.minimapSpan) * 0.14;
     const worldSpan = this.minimapSpan;
 
@@ -279,9 +319,9 @@ export class Hud {
     const hMinZ = Math.min(...rects.map((r) => r.minZ));
     const hMaxZ = Math.max(...rects.map((r) => r.maxZ));
 
-    // Indoors: centre on the house. Outdoors: fixed view of the whole road loop.
-    const focusX = indoors ? (hMinX + hMaxX) / 2 : 0;
-    const focusZ = indoors ? (hMinZ + hMaxZ) / 2 : -12;
+    // Indoors: centre on the house. Outdoors: the whole road loop, or around you on the real map.
+    const focusX = indoors ? (hMinX + hMaxX) / 2 : real ? data.playerX : 0;
+    const focusZ = indoors ? (hMinZ + hMaxZ) / 2 : real ? data.playerZ : -12;
     const toX = (wx: number) => w / 2 + ((wx - focusX) / worldSpan) * w;
     const toY = (wz: number) => h / 2 + ((wz - focusZ) / worldSpan) * h;
 
@@ -289,26 +329,29 @@ export class Hud {
     ctx.fillStyle = '#41594a';
     ctx.fillRect(0, 0, w, h);
 
-    // Coastal sea edge on west
-    ctx.fillStyle = '#285765';
-    ctx.fillRect(0, 0, Math.max(0, toX(CONFIG.world.oceanEdgeX)), h);
+    if (real) this.drawRealRoads(ctx, toX, toY, w, data);
+    else {
+      // Coastal sea edge on west
+      ctx.fillStyle = '#285765';
+      ctx.fillRect(0, 0, Math.max(0, toX(CONFIG.world.oceanEdgeX)), h);
 
-    // Road loop
-    const { roadCenterSouthZ, roadCenterNorthZ, roadCenterEastX, roadCenterWestX, roadWidth } =
-      CONFIG.neighborhood;
-    const rw = Math.max(2, (roadWidth / worldSpan) * w);
-    ctx.strokeStyle = '#26343a';
-    ctx.lineWidth = rw;
-    ctx.strokeRect(
-      toX(roadCenterWestX),
-      toY(roadCenterNorthZ),
-      toX(roadCenterEastX) - toX(roadCenterWestX),
-      toY(roadCenterSouthZ) - toY(roadCenterNorthZ)
-    );
+      // Road loop
+      const { roadCenterSouthZ, roadCenterNorthZ, roadCenterEastX, roadCenterWestX, roadWidth } =
+        CONFIG.neighborhood;
+      const rw = Math.max(2, (roadWidth / worldSpan) * w);
+      ctx.strokeStyle = '#26343a';
+      ctx.lineWidth = rw;
+      ctx.strokeRect(
+        toX(roadCenterWestX),
+        toY(roadCenterNorthZ),
+        toX(roadCenterEastX) - toX(roadCenterWestX),
+        toY(roadCenterSouthZ) - toY(roadCenterNorthZ)
+      );
 
-    // Driveway: from the house front to the south road
-    ctx.fillStyle = '#a9a296';
-    ctx.fillRect(toX(hMinX + 0.2), toY(hMaxZ), toX(hMaxX - 0.2) - toX(hMinX + 0.2), toY(roadCenterSouthZ) - toY(hMaxZ));
+      // Driveway: from the house front to the south road
+      ctx.fillStyle = '#a9a296';
+      ctx.fillRect(toX(hMinX + 0.2), toY(hMaxZ), toX(hMaxX - 0.2) - toX(hMinX + 0.2), toY(roadCenterSouthZ) - toY(hMaxZ));
+    }
 
     // House footprint, one rectangle per room (and porch)
     ctx.fillStyle = '#b57454';
@@ -317,8 +360,11 @@ export class Hud {
     }
 
     // Mark the entrance so both vehicles can find the same driveway.
-    const homeX = toX(this.home.pos[0]);
-    const homeY = toY(this.home.pos[2]);
+    // Far from home on the real map, the marker waits at the edge in home's direction
+    const homeX = Math.min(w - 6, Math.max(6, toX(this.home.pos[0])));
+    const homeY = Math.min(h - 6, Math.max(6, toY(this.home.pos[2])));
+    const homeLabelX = Math.min(w - 34, homeX + 7);
+    const homeLabelY = homeY + (homeX + 7 > w - 34 ? 12 : 3);
     ctx.fillStyle = '#ffe4a1';
     ctx.strokeStyle = '#293530';
     ctx.lineWidth = 2;
@@ -327,19 +373,20 @@ export class Hud {
     ctx.fill();
     ctx.stroke();
     ctx.font = 'bold 9px system-ui';
-    ctx.strokeText('HOME', homeX + 7, homeY + 3);
-    ctx.fillText('HOME', homeX + 7, homeY + 3);
+    ctx.strokeText('HOME', homeLabelX, homeLabelY);
+    ctx.fillText('HOME', homeLabelX, homeLabelY);
 
     // Landmark labels (outdoors only; indoors the map zooms to the house)
     if (!indoors) {
+      const landmarks = real ? [{ label: 'Friend', x: real.friend[0], z: real.friend[2] }] : LANDMARKS;
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = 'rgba(20, 30, 28, 0.85)';
-      for (const l of LANDMARKS) {
+      for (const l of landmarks) {
         const isFriend = l.label === 'Friend';
         ctx.font = isFriend ? 'bold 9px system-ui' : '600 8px system-ui';
         ctx.fillStyle = isFriend ? '#9af3a0' : '#f7f1df';
         const lx = Math.min(w - 4, Math.max(4, toX(l.x)));
-        const ly = toY(l.z);
+        const ly = Math.min(h - 4, Math.max(10, toY(l.z)));
         ctx.beginPath();
         ctx.arc(lx, ly, isFriend ? 4 : 2, 0, Math.PI * 2);
         if (isFriend) ctx.stroke();

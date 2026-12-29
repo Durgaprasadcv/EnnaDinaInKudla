@@ -17,7 +17,6 @@ import { KEY_LABEL, KeysManager } from './items/keysManager';
 import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
 import { FriendCarController } from './vehicles/friendCarController';
-import { FRIEND_CAR_SPAWN } from './world/friend';
 import type { Rickshaw } from './world/streetLife';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
@@ -110,6 +109,12 @@ function bootstrap(map: MapWorld | null): void {
 
   // World
   const { house, neighborhood, friend, snapshot: world } = buildWorld(DEFAULT_HOUSE_LAYOUT, map);
+  if (map) {
+    scene.fog = new THREE.Fog('#c2e3f8', 140, 520); // hills and streets reach much further than the practice loop
+    camera.far = 700;
+    camera.updateProjectionMatrix();
+    scene.add(sun.target);
+  }
   let edgeWarned = false;
   scene.add(neighborhood.group);
   scene.add(friend.group);
@@ -117,13 +122,19 @@ function bootstrap(map: MapWorld | null): void {
   const lights = { scene, sun, hemi, renderer };
   glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
+  if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos);
   const guide = new GuideMarker();
   scene.add(guide.group);
   // Vehicles stay in the courtyard. Filtering keeps the live collider objects (autos move theirs each frame).
   const groundWorld = {
     ...world,
-    solidColliders: world.solidColliders.filter((box) => blocksBody(box, CONFIG.world.groundY)),
+    solidColliders: [] as AABBCollider[],
   };
+  /** What is solid at a vehicle's own height. Redone every frame: map tiles come and go, and hills change the height. */
+  const refreshGround = (y: number): void => {
+    groundWorld.solidColliders = world.solidColliders.filter((box) => blocksBody(box, y));
+  };
+  refreshGround(CONFIG.world.groundY);
 
   // Player & Interaction
   const { chairSeat, standSpot } = world.anchors;
@@ -143,7 +154,7 @@ function bootstrap(map: MapWorld | null): void {
   // Vehicles parked in the courtyard
   const car = new CarController(world.anchors.carSpawn);
   const bike = new BikeController(world.anchors.bikeSpawn);
-  const friendCar = new FriendCarController(FRIEND_CAR_SPAWN);
+  const friendCar = new FriendCarController(friend.carSpawn);
   const vehicles: Record<VehicleId, VehicleBase> = { car, bike, friend: friendCar };
   const allVehicles = Object.values(vehicles);
   for (const v of allVehicles) scene.add(v.group);
@@ -220,7 +231,8 @@ function bootstrap(map: MapWorld | null): void {
     house.setTvOn(false);
     house.setSwingAngle(0);
   };
-  for (const spec of DEFAULT_HOUSE_LAYOUT.seats) {
+  // The street benches belong to the practice loop; the house seats are always there
+  for (const spec of DEFAULT_HOUSE_LAYOUT.seats.filter((s) => !map || s.seat.pos[1] > 0)) {
     const [x, y, z] = spec.seat.pos;
     interaction.register({
       id: `seat_${spec.id}`,
@@ -431,15 +443,32 @@ function bootstrap(map: MapWorld | null): void {
   let parked = false;
   store.events.on('keyChanged', () => { parked = false; });
 
+  /** On the real map, a far goal becomes the next stretch of road toward it. `way` is 1 toward the friend, -1 toward home. */
+  const alongRoute = (goal: GuideGoal, from: THREE.Vector3, way: 1 | -1): GuideGoal => {
+    const route = map?.manifest.street.route ?? [];
+    const n = route.length / 3;
+    if (n < 2 || Math.hypot(goal.x - from.x, goal.z - from.z) < 45) return goal;
+    let best = 0, near = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = Math.hypot(route[i * 3] - from.x, route[i * 3 + 2] - from.z);
+      if (d < near) [best, near] = [i, d];
+    }
+    const i = Math.max(0, Math.min(n - 1, near > 60 ? best : best + way * 6)); // off the route: lead back to it
+    return { ...goal, x: route[i * 3], y: route[i * 3 + 1], z: route[i * 3 + 2] };
+  };
+
   const guideOnFoot = (): { goal: GuideGoal; objective: string } => {
     const a = world.anchors;
     // With several keys, guide to the nearest vehicle they open.
     const distTo = (id: VehicleId): number => vehicles[id].position.distanceTo(player.position);
-    if (player.position.y < CONFIG.world.groundY + 0.3) {
+    // Away from the house everything is outdoors, however high the hill
+    const { x: px, y: py, z: pz } = player.position;
+    const upstairs = py > CONFIG.world.groundY + 0.3 && px > -7 && px < 13 && pz > -14 && pz < 12;
+    if (!upstairs) {
       const atFriends = Math.hypot(player.position.x - friend.position.x, player.position.z - friend.position.z) < 25;
       const nearest = [...store.heldKeys].sort((p, q) => distTo(p) - distTo(q))[0];
       if (atFriends && !store.hasKey('friend')) {
-        return { goal: { ...friend.position, y: 0, color: '#7ee081', height: 2.4 }, objective: 'Say hi to your friend and press E' };
+        return { goal: { ...friend.position, y: friend.position.y - 1.2, color: '#7ee081', height: 2.4 }, objective: 'Say hi to your friend and press E' };
       }
       if (nearest === 'friend' || (atFriends && distTo('friend') < 25)) {
         const { x, y, z } = friendCar.position;
@@ -449,11 +478,11 @@ function bootstrap(map: MapWorld | null): void {
     const key = store.heldKeys.filter((k) => k !== 'friend').sort((p, q) => distTo(p) - distTo(q))[0];
     const missing = (['car', 'bike'] as const).find((id) => !store.hasKey(id));
     // After parking, climbing the stair with a key still on the desk means going back for it.
-    const goingUp = !key || (missing !== undefined && parked && player.position.y > CONFIG.world.groundY + 0.3);
+    const goingUp = !key || (missing !== undefined && parked && upstairs);
     if (goingUp !== guideUp) guideStep = null;
     guideUp = goingUp;
     const pts = goingUp ? up : down;
-    const i = (guideStep = nextWaypoint(pts, player.position, guideStep));
+    const i = (guideStep = nextWaypoint(pts, { x: px, y: upstairs ? py : CONFIG.world.groundY, z: pz }, guideStep));
     const color = !key || goingUp || (!missing && i < pts.length) ? '#ffd166' : VEHICLE_TEXT[key].color;
 
     if (i < pts.length) {
@@ -578,6 +607,9 @@ function bootstrap(map: MapWorld | null): void {
       house.update(elapsed);
       if (map) {
         map.update(here.x, here.z);
+        // Keep the sharp shadow area around the player; whole metres stop the shadows from shimmering
+        sun.target.position.set(Math.round(here.x), Math.round(here.y), Math.round(here.z));
+        sun.position.add(sun.target.position);
         // Soft wall: the ground ends at the map edge, so warn as you get close
         const nearEdge = map.distanceToEdge(here.x, here.z) < 40;
         if (nearEdge && !edgeWarned) store.showNotice('The map ends here. Turn back.');
@@ -596,6 +628,7 @@ function bootstrap(map: MapWorld | null): void {
       player.setHeldKeys(store.heldKeys);
 
       const activeVehicle = mounted;
+      refreshGround(activeVehicle ? activeVehicle.position.y : ride ? ride.position.y : CONFIG.world.groundY);
       let prompt: string | null = null;
       let speedKmh = 0;
 
@@ -659,7 +692,7 @@ function bootstrap(map: MapWorld | null): void {
           if (inputState.passengerPressed && aboard) {
             const spot = activeVehicle.getExitPosition(groundWorld, others);
             if (spot) {
-              friend.getOut(spot.x, spot.z);
+              friend.getOut(spot.x, spot.y, spot.z);
               friendRide = null;
               store.showNotice('Friend: “Solmelu!” — Thanks for the ride!', 4);
             } else {
@@ -704,12 +737,12 @@ function bootstrap(map: MapWorld | null): void {
       if (modeSnapshot === 'WALKING') {
         ({ goal, objective } = guideOnFoot());
       } else if (activeVehicle) {
-        const home = { car: world.anchors.carSpawn, bike: world.anchors.bikeSpawn, friend: FRIEND_CAR_SPAWN }[activeVehicle.id].pos;
+        const home = { car: world.anchors.carSpawn, bike: world.anchors.bikeSpawn, friend: friend.carSpawn }[activeVehicle.id].pos;
         if (!store.hasKey('friend') && !friend.riding) {
-          goal = { ...friend.position, y: 0, color: '#7ee081', height: 3.2 };
+          goal = alongRoute({ ...friend.position, y: friend.position.y - 1.2, color: '#7ee081', height: 3.2 }, activeVehicle.position, 1);
           objective = 'Visit your friend: follow the green marker';
         } else if (Math.hypot(activeVehicle.position.x - home[0], activeVehicle.position.z - home[2]) > 25) {
-          goal = { x: home[0], y: home[1], z: home[2], color: '#7ee081', height: 3.2 };
+          goal = alongRoute({ x: home[0], y: home[1], z: home[2], color: '#7ee081', height: 3.2 }, activeVehicle.position, activeVehicle.id === 'friend' ? 1 : -1);
           objective = activeVehicle.id === 'friend'
             ? 'Enjoy the drive. The green marker leads back to your friend'
             : 'Head home: follow the green marker or the HOME pin on the map';

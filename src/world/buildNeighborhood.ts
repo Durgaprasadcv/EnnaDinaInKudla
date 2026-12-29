@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import type { AABBCollider, Vec3 } from '../core/types';
+import type { AABBCollider } from '../core/types';
 import { CONFIG } from '../core/config';
-import { buildPeople, GREETINGS, type People } from './people';
+import { closedPath } from './path';
+import { buildPeople, type People } from './people';
 import { KUDLA_PLINTH, KUDLA_ROOFS, KUDLA_WALLS, pick } from './kudlaPaint';
 import { keepMoving, mergeStatic } from './mergeStatic';
 import { buildStreetLife, type Obstacle, type Rickshaw } from './streetLife';
-import { buildAvatar, poseAvatar, MY_LOOK, type AvatarRig } from '../core/avatar';
+import { buildWalkers } from './walkers';
 
 export interface NeighborhoodBuildResult {
   group: THREE.Group;
@@ -38,7 +39,7 @@ function addSimpleBox(
   return mesh;
 }
 
-function createCoconutPalm(x: number, z: number, height: number, seed: number): { group: THREE.Group; crown: THREE.Group } {
+export function createCoconutPalm(x: number, z: number, height: number, seed: number): { group: THREE.Group; crown: THREE.Group } {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
 
@@ -144,6 +145,56 @@ function surfaceGrain(repeatX: number, repeatY: number, contrast: number): THREE
   return texture;
 }
 
+/** The home plot around the house: courtyard, boundary walls, clothes line and greenery. */
+export function buildPlot(group: THREE.Group, colliders: AABBCollider[]): void {
+  // Home plot: concrete courtyard, carport floor and a short apron to the south road
+  const slab = (x0: number, x1: number, z0: number, z1: number, color: string): void => {
+    addSimpleBox(group, x1 - x0, 0.04, z1 - z0, (x0 + x1) / 2, -0.005, (z0 + z1) / 2, color, { castShadow: false, roughness: 0.95 });
+  };
+  slab(-12.4, 0, -3, 12.4, '#a5a39c');
+  slab(0, 9, 6, 12.4, '#a5a39c');
+  slab(-7.9, -1.7, 12.4, 13, '#a8876b');
+
+  // Laterite boundary walls, with a gate gap (x -7.9 to -1.7) straight behind the parked car
+  const laterite = '#9a5a42';
+  const addCompoundWall = (id: string, x0: number, x1: number, z0: number, z1: number, h: number): void => {
+    addSimpleBox(group, x1 - x0, h, z1 - z0, (x0 + x1) / 2, h / 2, (z0 + z1) / 2, laterite);
+    colliders.push({ id, minX: x0, maxX: x1, minZ: z0, maxZ: z1, minY: 0, maxY: h });
+  };
+  addCompoundWall('yard_back', -12.6, 13.6, -14, -13.64, 1.6);
+  addCompoundWall('yard_left', -12.6, -12.24, -13.64, 12.04, 1.7);
+  addCompoundWall('yard_right', 13.24, 13.6, -13.64, 12.04, 1.3);
+  addCompoundWall('yard_front_left', -12.6, -7.9, 12.04, 12.4, 1.15);
+  addCompoundWall('yard_front_right', -1.7, 13.6, 12.04, 12.4, 1.15);
+  for (const x of [-8.15, -1.45]) {
+    addSimpleBox(group, 0.48, 1.5, 0.44, x, 0.75, 12.22, '#d8c7b2'); // gate pillars, inside the wall ends
+    addSimpleBox(group, 0.3, 0.25, 0.6, x, 0.125, 12.72, laterite);  // apron edging
+  }
+
+  // Clothes line along the west wall (visual only)
+  for (const z of [-1, 7]) addSimpleBox(group, 0.06, 2.1, 0.06, -11.9, 1.05, z, '#4a4f54');
+  addSimpleBox(group, 0.015, 0.015, 8, -11.9, 2.05, 3, '#dddddd', { castShadow: false });
+  ['#2f66b5', '#e8dcb0', '#f0f0ee', '#e98a80', '#3c4046', '#d774b8', '#3fb79b'].forEach((color, i) => {
+    addSimpleBox(group, 0.02, 0.75 + (i % 3) * 0.15, 0.75, -11.9, 1.65 - (i % 3) * 0.075, i, color);
+  });
+
+  // Greenery over the walls and in the side yard (visual only, out of the way)
+  const bushGeo = new THREE.DodecahedronGeometry(1, 0);
+  const bushMats = ['#3f7a3c', '#568f45'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+  const bushes: Array<[number, number, number]> = [
+    [-13.9, -9, 1.5], [-14.1, -5, 1.8], [-13.8, -1, 1.4], [-14.1, 3, 1.7], [-13.9, 7, 1.5],
+    [12.4, 5, 0.8], [12.3, 7.4, 1], [12.4, 11, 0.9], [12.2, -1.6, 0.8],
+  ];
+  bushes.forEach(([x, z, r], i) => {
+    const bush = new THREE.Mesh(bushGeo, bushMats[i % 2]);
+    bush.position.set(x, r * 0.8, z);
+    bush.scale.set(r, r * 1.2, r);
+    bush.rotation.y = i;
+    bush.castShadow = true;
+    group.add(bush);
+  });
+}
+
 export function buildNeighborhood(): NeighborhoodBuildResult {
   const group = new THREE.Group();
   group.name = 'neighborhood';
@@ -232,52 +283,7 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     group.add(s2);
   }
 
-  // Home plot: concrete courtyard, carport floor and a short apron to the south road
-  const slab = (x0: number, x1: number, z0: number, z1: number, color: string): void => {
-    addSimpleBox(group, x1 - x0, 0.04, z1 - z0, (x0 + x1) / 2, -0.005, (z0 + z1) / 2, color, { castShadow: false, roughness: 0.95 });
-  };
-  slab(-12.4, 0, -3, 12.4, '#a5a39c');
-  slab(0, 9, 6, 12.4, '#a5a39c');
-  slab(-7.9, -1.7, 12.4, 13, '#a8876b');
-
-  // Laterite boundary walls, with a gate gap (x -7.9 to -1.7) straight behind the parked car
-  const laterite = '#9a5a42';
-  const addCompoundWall = (id: string, x0: number, x1: number, z0: number, z1: number, h: number): void => {
-    addSimpleBox(group, x1 - x0, h, z1 - z0, (x0 + x1) / 2, h / 2, (z0 + z1) / 2, laterite);
-    colliders.push({ id, minX: x0, maxX: x1, minZ: z0, maxZ: z1, minY: 0, maxY: h });
-  };
-  addCompoundWall('yard_back', -12.6, 13.6, -14, -13.64, 1.6);
-  addCompoundWall('yard_left', -12.6, -12.24, -13.64, 12.04, 1.7);
-  addCompoundWall('yard_right', 13.24, 13.6, -13.64, 12.04, 1.3);
-  addCompoundWall('yard_front_left', -12.6, -7.9, 12.04, 12.4, 1.15);
-  addCompoundWall('yard_front_right', -1.7, 13.6, 12.04, 12.4, 1.15);
-  for (const x of [-8.15, -1.45]) {
-    addSimpleBox(group, 0.48, 1.5, 0.44, x, 0.75, 12.22, '#d8c7b2'); // gate pillars, inside the wall ends
-    addSimpleBox(group, 0.3, 0.25, 0.6, x, 0.125, 12.72, laterite);  // apron edging
-  }
-
-  // Clothes line along the west wall (visual only)
-  for (const z of [-1, 7]) addSimpleBox(group, 0.06, 2.1, 0.06, -11.9, 1.05, z, '#4a4f54');
-  addSimpleBox(group, 0.015, 0.015, 8, -11.9, 2.05, 3, '#dddddd', { castShadow: false });
-  ['#2f66b5', '#e8dcb0', '#f0f0ee', '#e98a80', '#3c4046', '#d774b8', '#3fb79b'].forEach((color, i) => {
-    addSimpleBox(group, 0.02, 0.75 + (i % 3) * 0.15, 0.75, -11.9, 1.65 - (i % 3) * 0.075, i, color);
-  });
-
-  // Greenery over the walls and in the side yard (visual only, out of the way)
-  const bushGeo = new THREE.DodecahedronGeometry(1, 0);
-  const bushMats = ['#3f7a3c', '#568f45'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
-  const bushes: Array<[number, number, number]> = [
-    [-13.9, -9, 1.5], [-14.1, -5, 1.8], [-13.8, -1, 1.4], [-14.1, 3, 1.7], [-13.9, 7, 1.5],
-    [12.4, 5, 0.8], [12.3, 7.4, 1], [12.4, 11, 0.9], [12.2, -1.6, 0.8],
-  ];
-  bushes.forEach(([x, z, r], i) => {
-    const bush = new THREE.Mesh(bushGeo, bushMats[i % 2]);
-    bush.position.set(x, r * 0.8, z);
-    bush.scale.set(r, r * 1.2, r);
-    bush.rotation.y = i;
-    bush.castShadow = true;
-    group.add(bush);
-  });
+  buildPlot(group, colliders);
 
   // Neighboring Kudla houses around the loop
   const neighbors: Array<[number, number, number, number, number, string, string, number]> = [
@@ -365,45 +371,6 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     }
   }
 
-  // Neighbours strolling the outer footpath of the road loop; they step around vehicles and people
-  const walkW = roadCenterEastX - roadCenterWestX + roadWidth + 3.2;
-  const walkD = roadCenterSouthZ - roadCenterNorthZ + roadWidth + 3.2;
-  const perimeter = 2 * (walkW + walkD);
-  const pointOnLoop = (d: number): [number, number, number] => {
-    d = ((d % perimeter) + perimeter) % perimeter;
-    const x0 = roadCenterWestX - (roadWidth + 3.2) / 2;
-    const z0 = roadCenterNorthZ - (roadWidth + 3.2) / 2;
-    if (d < walkW) return [x0 + d, z0, -Math.PI / 2];
-    d -= walkW;
-    if (d < walkD) return [x0 + walkW, z0 + d, Math.PI];
-    d -= walkD;
-    if (d < walkW) return [x0 + walkW - d, z0 + walkD, Math.PI / 2];
-    d -= walkW;
-    return [x0, z0 + walkD - d, 0];
-  };
-  const outfits: Array<[string, string, string, 'short' | 'long' | 'bald']> = [
-    ['#9b6a43', '#f2f2f2', '#f2f2f2', 'bald'],  // white shirt & mundu
-    ['#c68b59', '#d6336c', '#d6336c', 'long'],  // saree pink
-    ['#8a5a3b', '#f4a261', '#3d405b', 'short'],
-    ['#b97a4f', '#2a9d8f', '#e9c46a', 'long'],
-    ['#7c4f32', '#e76f51', '#264653', 'short'],
-    ['#a8714a', '#ffffff', '#1d3557', 'short'],
-  ];
-  const walkers: Array<{ rig: AvatarRig; head: Vec3; dist: number; speed: number; side: number; phase: number; talkUntil: number; col: AABBCollider }> = outfits.map(
-    ([skin, shirt, pants, hairStyle], i) => {
-      const rig = buildAvatar({
-        ...MY_LOOK, skin, shirt, pants, hairStyle,
-        beard: i % 3 === 2, mustache: i % 2 === 0, glasses: i === 5,
-        heightM: 1.55 + (i % 3) * 0.1,
-        build: 1 + (i % 2) * 0.1,
-        beardColor: '#1b1715',
-      });
-      group.add(rig.root);
-      const col: AABBCollider = { id: `walker_${i}`, minX: 0, maxX: 0, minZ: 0, maxZ: 0, minY: 0, maxY: 1.8 };
-      return { rig, col, head: { x: 0, y: 1.2, z: 0 }, side: 0, phase: 0, talkUntil: 0, dist: (perimeter / outfits.length) * i, speed: (1.1 + (i % 3) * 0.25) * (i % 2 ? -1 : 1) };
-    }
-  );
-
   const cameraBlockers: AABBCollider[] = colliders
     .filter((c) => c.maxY === undefined || c.maxY >= 1.0) // plan: only obstacles under 1.0 m are skipped
     .map((c) => ({
@@ -419,52 +386,12 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     c.minY ??= 0;
     c.maxY ??= 5;
   }
-  colliders.push(...walkers.map((w) => w.col)); // likewise solid, but never in the camera's way
   let lastTime = 0;
   const people = buildPeople(group, colliders);
-  walkers.forEach((w, i) => {
-    // Everyone starts with a different greeting, and stops to chat
-    const lines = GREETINGS.map((_, k) => GREETINGS[(i + k) % GREETINGS.length]);
-    people.addTalker(`walker_${i}`, 'Neighbour', w.head, lines, () => 'E — Say hello', () => { w.talkUntil = lastTime + 4; });
-  });
-
-  const updateWalker = (w: (typeof walkers)[number], time: number, dt: number, obstacles: readonly Obstacle[]): void => {
-    const [x, z, loopYaw] = pointOnLoop(w.dist);
-    const yaw = w.speed < 0 ? loopYaw + Math.PI : loopYaw;
-    if (time < w.talkUntil) {
-      const you = obstacles.find((o) => o.clear === undefined);
-      if (you) w.rig.root.rotation.y = Math.atan2(w.head.x - you.x, w.head.z - you.z);
-      poseAvatar(w.rig, 'stand', w.phase, time, dt);
-      return;
-    }
-    const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
-    const [rx, rz] = [-fz, fx]; // to the walker's right
-    // Sidestep whatever is on the path ahead or alongside, on the shorter side
-    let wantSide = 0;
-    let blocked = false;
-    for (const o of obstacles) {
-      const clear = o.clear ?? 0.8;
-      const ahead = (o.x - x) * fx + (o.z - z) * fz;
-      const across = (o.x - x) * rx + (o.z - z) * rz;
-      if (ahead < -clear || ahead > clear + 3 || Math.abs(across) >= clear) continue;
-      // Once stepping aside, keep to that side; an obstacle dead ahead would otherwise flip it every frame
-      const left = Math.abs(w.side) > 0.05 ? w.side < 0 : across > 0;
-      wantSide = left ? across - clear : across + clear;
-      if (ahead > 0 && ahead < clear + 0.4 && Math.abs(across - w.side) < clear - 0.15) blocked = true;
-    }
-    const step = Math.max(-1.3 * dt, Math.min(1.3 * dt, wantSide - w.side));
-    w.side += step;
-    if (!blocked) w.dist += w.speed * dt;
-    const moving = !blocked || Math.abs(step) > 1e-4;
-    if (moving) w.phase += Math.abs(w.speed) * 4.2 * dt;
-    const [px, pz] = [x + rx * w.side, z + rz * w.side];
-    w.rig.root.position.set(px, 0, pz);
-    w.head.x = px;
-    w.head.z = pz;
-    w.rig.root.rotation.y = yaw;
-    poseAvatar(w.rig, moving ? 'walk' : 'stand', w.phase, time, dt);
-    Object.assign(w.col, { minX: px - 0.25, maxX: px + 0.25, minZ: pz - 0.25, maxZ: pz + 0.25 });
-  };
+  // The outer footpath of the road loop, clockwise from the north-west corner
+  const edge = (roadWidth + 3.2) / 2;
+  const [x0, x1, z0, z1] = [roadCenterWestX - edge, roadCenterEastX + edge, roadCenterNorthZ - edge, roadCenterSouthZ + edge];
+  const updateWalkers = buildWalkers(group, colliders, people, closedPath([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]]));
 
   mergeStatic(group);
 
@@ -479,9 +406,7 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
       street.update(dt, obstacles);
       people.update(time, dt);
       lastTime = time;
-      for (const w of walkers) {
-        updateWalker(w, time, dt, obstacles ?? []);
-      }
+      updateWalkers(time, dt, obstacles ?? []);
       for (const entry of palmCrowns) {
         entry.crown.rotation.z = Math.sin(time * 1.1 + entry.phase) * 0.045;
         entry.crown.rotation.x = Math.cos(time * 0.9 + entry.phase) * 0.035;

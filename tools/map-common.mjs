@@ -111,3 +111,43 @@ export function encodePng(width, height, rgb) {
     chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0)),
   ]);
 }
+
+/** Clip a polygon to an axis-aligned square (Sutherland-Hodgman). */
+export function clipToSquare(poly, minX, minZ, size) {
+  const sides = [[0, minX, 1], [0, minX + size, -1], [1, minZ, 1], [1, minZ + size, -1]];
+  for (const [axis, at, sign] of sides) {
+    const next = [];
+    poly.forEach((p, i) => {
+      const q = poly[(i + 1) % poly.length];
+      const inP = (p[axis] - at) * sign >= 0, inQ = (q[axis] - at) * sign >= 0;
+      if (inP) next.push(p);
+      if (inP !== inQ) {
+        const t = (at - p[axis]) / (q[axis] - p[axis]);
+        next.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+      }
+    });
+    poly = next;
+    if (poly.length < 3) return [];
+  }
+  return poly;
+}
+
+/** Join way pieces that share endpoints into closed rings. */
+export function joinRings(pieces) {
+  const same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5;
+  const left = pieces.filter((p) => p.length > 1).map((p) => [...p]);
+  const done = [];
+  while (left.length) {
+    const ring = left.pop();
+    for (let i = 0; i < left.length && !same(ring[0], ring.at(-1)); i++) {
+      const p = left[i];
+      if (same(ring.at(-1), p[0])) ring.push(...p.slice(1));
+      else if (same(ring.at(-1), p.at(-1))) ring.push(...p.reverse().slice(1));
+      else continue;
+      left.splice(i, 1);
+      i = -1;
+    }
+    if (ring.length > 3 && same(ring[0], ring.at(-1))) done.push(ring.slice(0, -1));
+  }
+  return done;
+}

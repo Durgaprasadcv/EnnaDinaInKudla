@@ -3,6 +3,7 @@ import type { AABBCollider, Vec3 } from '../core/types';
 import { CONFIG } from '../core/config';
 import { buildAvatar, MY_LOOK, poseAvatar } from '../core/avatar';
 import { keepMoving, mergeStatic } from './mergeStatic';
+import { closedPath, type Path } from './path';
 
 /** Named places, shared with the HUD minimap labels. */
 export const LANDMARKS: ReadonlyArray<{ label: string; x: number; z: number }> = [
@@ -43,9 +44,10 @@ function signMaterial(text: string, bg: string, fg: string): THREE.MeshStandardM
 }
 
 /** Small roadside shop facing the south road (front at -Z). */
-function shop(g: THREE.Group, x: number, z: number, w: number, d: number, wall: string, awning: string, sign: string, signBg: string): void {
+export function shop(g: THREE.Object3D, x: number, z: number, w: number, d: number, wall: string, awning: string, sign: string, signBg: string): void {
   const s = new THREE.Group();
   s.position.set(x, 0, z);
+  box(s, w, 2, d, 0, -1, 0, wall); // footing, seen only where the ground falls away
   g.add(s);
   box(s, w, 3, d, 0, 1.5, 0, wall);
   // Open shop front: lit interior panel (glows at night) and a counter
@@ -59,7 +61,7 @@ function shop(g: THREE.Group, x: number, z: number, w: number, d: number, wall: 
   box(s, w * 0.8, 0.6, 0.08, 0, 3.4, -d / 2 + 0.02, signMaterial(sign, signBg, '#ffffff'));
 }
 
-function temple(g: THREE.Group, x: number, z: number): void {
+export function temple(g: THREE.Object3D, x: number, z: number): void {
   const t = new THREE.Group();
   t.position.set(x, 0, z);
   g.add(t);
@@ -83,7 +85,7 @@ function temple(g: THREE.Group, x: number, z: number): void {
   box(t, 0.9, 0.5, 0.03, 3.05, 5.7, 2.6, '#ff8a1e');
 }
 
-function busStop(g: THREE.Group, x: number, z: number): void {
+export function busStop(g: THREE.Object3D, x: number, z: number): void {
   const b = new THREE.Group();
   b.position.set(x, 0, z);
   g.add(b);
@@ -171,37 +173,26 @@ export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): 
   const inset = 2.5;
   const W = n.roadCenterWestX + inset, E = n.roadCenterEastX - inset;
   const S = n.roadCenterSouthZ - inset, N = n.roadCenterNorthZ + inset;
-  const corners: Array<[number, number]> = [[W, S], [E, S], [E, N], [W, N]];
-  const perimeter = 2 * (E - W) + 2 * (S - N);
-  const pointAt = (d: number): { x: number; z: number; yaw: number } => {
-    d = ((d % perimeter) + perimeter) % perimeter;
-    for (let i = 0; i < 4; i++) {
-      const [ax, az] = corners[i];
-      const [bx, bz] = corners[(i + 1) % 4];
-      const len = Math.hypot(bx - ax, bz - az);
-      if (d <= len) {
-        const fx = (bx - ax) / len, fz = (bz - az) / len;
-        return { x: ax + fx * d, z: az + fz * d, yaw: Math.atan2(-fx, -fz) };
-      }
-      d -= len;
-    }
-    return { x: W, z: S, yaw: 0 };
-  };
+  return buildRickshaws(group, colliders, closedPath([[W, 0, S], [E, 0, S], [E, 0, N], [W, 0, N]]));
+}
 
-  const autos = [0, perimeter / 3, (2 * perimeter) / 3].map((start, i) => {
+/** Rickshaws going round a path, spread out along it (or along its first `within` metres). */
+export function buildRickshaws(group: THREE.Group, colliders: AABBCollider[], path: Path, within = path.length, count = 3): StreetLife {
+  const autos = Array.from({ length: count }, (_, i) => {
+    const start = (within * i) / count;
     const mesh = keepMoving(autoRickshaw());
     mergeStatic(mesh);
     group.add(mesh);
     const col: AABBCollider = { id: `auto_${i}`, minX: 0, maxX: 0, minZ: 0, maxZ: 0, maxY: 2 };
     colliders.push(col);
-    const cruise = 6 + i * 1.2;
+    const cruise = 6 + (i % 3) * 1.2;
     return { mesh, col, dist: start, cruise, speed: cruise, x: 0, z: 0, yaw: 0, hold: false, position: { x: 0, y: 0, z: 0 } };
   });
 
   /** Metres along the path to the first obstacle within CLEARANCE, or Infinity. */
   const gapAhead = (self: (typeof autos)[number], obstacles: readonly Obstacle[]): number => {
     for (let s = 1.5; s <= LOOK_AHEAD; s += 0.75) {
-      const q = pointAt(self.dist + s);
+      const q = path.at(self.dist + s);
       for (const o of obstacles) if (Math.hypot(o.x - q.x, o.z - q.z) < CLEARANCE) return s;
       for (const b of autos) if (b !== self && Math.hypot(b.x - q.x, b.z - q.z) < CLEARANCE) return s;
     }
@@ -215,18 +206,20 @@ export function buildStreetLife(group: THREE.Group, colliders: AABBCollider[]): 
       const target = a.hold ? 0 : a.cruise * Math.min(1, Math.max(0, (gap - 3) / 5));
       a.speed = target < a.speed ? Math.max(target, a.speed - BRAKE * dt) : Math.min(target, a.speed + ACCEL * dt);
       a.dist += a.speed * dt;
-      const p = pointAt(a.dist);
+      const p = path.at(a.dist);
       a.x = p.x;
       a.z = p.z;
       a.yaw = p.yaw;
       a.position.x = p.x;
       a.position.z = p.z;
-      a.mesh.position.set(p.x, 0, p.z);
-      a.mesh.rotation.y = p.yaw;
+      a.position.y = p.y;
+      a.mesh.position.set(p.x, p.y, p.z);
+      a.mesh.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
       const alongX = Math.abs(Math.sin(p.yaw)) > 0.7;
       const hx = alongX ? 1.2 : 0.65, hz = alongX ? 0.65 : 1.2;
       a.col.minX = p.x - hx; a.col.maxX = p.x + hx;
       a.col.minZ = p.z - hz; a.col.maxZ = p.z + hz;
+      a.col.minY = p.y; a.col.maxY = p.y + 2;
     }
   };
   update(0);

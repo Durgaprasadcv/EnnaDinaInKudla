@@ -5,21 +5,28 @@ import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
 
 /** Baked by tools/bake-map.mjs into the gitignored public/map-local/. Metres from home, +X east, -Z north. */
 export interface MapManifest {
-  version: 1;
+  version: 2;
   tileSize: number;
   grid: number;
   radiusM: number;
   tiles: string[];
   overview: Array<{ w: number; p: number[] }>; // [x, z, ...], main roads only, for the minimap
+  street: {
+    route: number[]; // x, y, z, ... every 6 m from the home gate to the friend; empty without one
+    shops: number | null; // metres along the route with open roadside
+    stops: number | null;
+    friend: { stand: [number, number, number]; car: [number, number, number]; yaw: number } | null;
+    palms: Array<[x: number, y: number, z: number, height: number]>;
+  };
 }
 interface MapTileData {
   id: string;
   i: number;
   j: number;
   heights: number[]; // grid x grid, row by row from the tile's north-west corner
-  roads: Array<{ w: number; p: number[] }>; // [x, y, z, ...]
+  roads: Array<{ w: number; p: number[] }>; // [x, z, ...]
   buildings: Array<{ h: number; y: number; p: number[] }>; // footprint [x, z, ...], base height y
-  areas: Array<{ k: 'water' | 'sand' | 'green'; y: number; p: number[] }>;
+  areas: Array<{ k: 'water' | 'sand'; y: number; p: number[] }>;
 }
 interface LoadedTile {
   data: MapTileData;
@@ -30,12 +37,11 @@ interface LoadedTile {
 
 const KEEP = 2; // tiles further than this (in tiles) from the player are unloaded
 const groundMat = new THREE.MeshStandardMaterial({ color: '#5f9a4a', roughness: 0.95 });
-const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }); // ribbon winding follows travel direction
+const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }); // ribbon winding follows travel direction
 const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 const areaMats = {
   water: new THREE.MeshStandardMaterial({ color: '#2b82a8', roughness: 0.25, metalness: 0.1 }),
   sand: new THREE.MeshStandardMaterial({ color: '#e3cf9a', roughness: 1 }),
-  green: new THREE.MeshStandardMaterial({ color: '#4c8a3c', roughness: 1 }),
 };
 const ASPHALT = new THREE.Color('#3a3f45');
 const PATH = new THREE.Color('#9c8f7a');
@@ -47,7 +53,7 @@ export async function loadLocalMap(): Promise<MapWorld | null> {
     const res = await fetch(`${import.meta.env.BASE_URL}map-local/manifest.json`);
     if (!res.ok) return null;
     const manifest = (await res.json()) as MapManifest; // the dev server answers index.html when missing: json() throws
-    if (manifest.version !== 1) return null;
+    if (manifest.version !== 2) return null;
     const map = new MapWorld(manifest);
     await map.loadAround(0, 0);
     return map;
@@ -61,6 +67,7 @@ export class MapWorld {
   private readonly known: Set<string>;
   private readonly loaded = new Map<string, LoadedTile>();
   private readonly pending = new Set<string>();
+  private readonly retryAt = new Map<string, number>(); // tiles that failed wait before the next try
   /** Live arrays from the world snapshot; tiles add and remove their own colliders in place. */
   private solid: AABBCollider[] = [];
   private blockers: AABBCollider[] = [];
@@ -81,18 +88,23 @@ export class MapWorld {
 
   /** Real ground height, relative to home; null outside the map (the soft edge wall) or on a tile still loading. */
   heightAt = (x: number, z: number): number | null => {
-    const { tileSize: s, grid: g, radiusM } = this.manifest;
+    const { tileSize: s, radiusM } = this.manifest;
     if (Math.hypot(x, z) > radiusM) return null;
     const i = Math.floor(x / s), j = Math.floor(z / s);
     const tile = this.loaded.get(`${i}_${j}`);
-    if (!tile) return null;
-    const fx = ((x - i * s) / s) * (g - 1), fz = ((z - j * s) / s) * (g - 1);
-    const a = Math.min(g - 2, Math.floor(fx)), b = Math.min(g - 2, Math.floor(fz));
-    const tx = fx - a, tz = fz - b, h = tile.data.heights;
-    const top = h[b * g + a] * (1 - tx) + h[b * g + a + 1] * tx;
-    const bottom = h[(b + 1) * g + a] * (1 - tx) + h[(b + 1) * g + a + 1] * tx;
-    return top * (1 - tz) + bottom * tz;
+    return tile ? this.surface(tile.data, x, z) : null;
   };
+
+  /** Height of a tile's ground, on the same triangles it is drawn with. Points just outside use its edge. */
+  private surface(d: MapTileData, x: number, z: number): number {
+    const { tileSize: s, grid: g } = this.manifest;
+    const fx = Math.max(0, Math.min(g - 1, ((x - d.i * s) / s) * (g - 1))), fz = Math.max(0, Math.min(g - 1, ((z - d.j * s) / s) * (g - 1)));
+    const a = Math.min(g - 2, Math.floor(fx)), b = Math.min(g - 2, Math.floor(fz));
+    const tx = fx - a, tz = fz - b, h = d.heights;
+    const right = h[b * g + a + 1], below = h[(b + 1) * g + a];
+    if (tx + tz <= 1) return h[b * g + a] * (1 - tx - tz) + right * tx + below * tz;
+    return h[(b + 1) * g + a + 1] * (tx + tz - 1) + below * (1 - tx) + right * (1 - tz);
+  }
 
   /** Distance from home to the edge of the map, for the turn-back message. */
   distanceToEdge(x: number, z: number): number {
@@ -126,7 +138,7 @@ export class MapWorld {
   }
 
   private async load(id: string): Promise<void> {
-    if (this.loaded.has(id) || this.pending.has(id)) return;
+    if (this.loaded.has(id) || this.pending.has(id) || performance.now() < (this.retryAt.get(id) ?? 0)) return;
     this.pending.add(id);
     try {
       const res = await fetch(`${import.meta.env.BASE_URL}map-local/tiles/${id}.json`);
@@ -136,6 +148,7 @@ export class MapWorld {
       this.solid.push(...tile.colliders);
       this.blockers.push(...tile.blockers);
     } catch (err) {
+      this.retryAt.set(id, performance.now() + 5000);
       console.warn(`map tile ${id} failed to load`, err);
     } finally {
       this.pending.delete(id);
@@ -170,22 +183,21 @@ export class MapWorld {
     groundMesh.receiveShadow = true;
     group.add(groundMesh);
 
-    // Roads: flat ribbons that follow the baked heights
+    // Roads: ribbons three points wide, laid onto the ground triangles
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
     for (const r of d.roads) {
-      const n = r.p.length / 3, c = r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
+      const n = r.p.length / 2, c = r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
       for (let k = 0; k < n; k++) {
         const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
-        let dx = r.p[b * 3] - r.p[a * 3], dz = r.p[b * 3 + 2] - r.p[a * 3 + 2];
-        const len = Math.hypot(dx, dz) || 1;
-        dx /= len; dz /= len;
-        const [x, y, z] = [r.p[k * 3], r.p[k * 3 + 1], r.p[k * 3 + 2]];
-        pos.push(x - dz * r.w / 2, y, z + dx * r.w / 2, x + dz * r.w / 2, y, z - dx * r.w / 2);
-        col.push(c.r, c.g, c.b, c.r, c.g, c.b);
-        if (k > 0) {
-          const v = start + k * 2;
-          idx.push(v - 2, v - 1, v, v - 1, v + 1, v);
+        const dx = r.p[b * 2] - r.p[a * 2], dz = r.p[b * 2 + 1] - r.p[a * 2 + 1], len = Math.hypot(dx, dz) || 1;
+        for (const across of [-0.5, 0, 0.5]) {
+          const x = r.p[k * 2] + (dz / len) * r.w * across, z = r.p[k * 2 + 1] - (dx / len) * r.w * across;
+          pos.push(x, this.surface(d, x, z) + 0.1, z);
+          col.push(c.r, c.g, c.b);
         }
+        if (k === 0) continue;
+        const v = start + k * 3;
+        for (const q of [0, 1]) idx.push(v + q - 3, v + q - 2, v + q, v + q - 2, v + q + 1, v + q);
       }
     }
     if (idx.length) {

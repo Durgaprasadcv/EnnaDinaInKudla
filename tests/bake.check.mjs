@@ -1,7 +1,7 @@
 // Run: node tests/bake.check.mjs   Synthetic shapes only, never real map data.
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { clip, decodePng, rings } from '../tools/bake-map.mjs';
+import { clipToSquare as clip, decodePng, joinRings as rings } from '../tools/map-common.mjs';
 
 const area = (p) => Math.abs(p.reduce((s, [x, z], i) => { const [u, v] = p[(i + 1) % p.length]; return s + x * v - u * z; }, 0)) / 2;
 assert.equal(area(clip([[-5, -5], [5, -5], [5, 5], [-5, 5]], 0, 0, 10)), 25);
@@ -13,5 +13,5 @@ const chunk = (type, data) => { const b = Buffer.alloc(12 + data.length); b.writ
 const ihdr = Buffer.from([0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]);
 const rows = Buffer.from([1, 10, 20, 30, 1, 1, 1, 2, 5, 5, 5, 5, 5, 5]);
 const png = decodePng(Buffer.concat([Buffer.alloc(8), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]));
-assert.deepEqual([...png.data], [10, 20, 30, 11, 21, 31, 15, 25, 35, 16, 26, 36]);
+assert.deepEqual([...png.px], [10, 20, 30, 11, 21, 31, 15, 25, 35, 16, 26, 36]);
 console.log('bake check ok');

@@ -3,24 +3,15 @@ import { buildHouse } from './buildHouse';
 import { buildFriend } from './friend';
 import { buildNeighborhood } from './buildNeighborhood';
 import { makeGroundHeightAt } from './groundHeight';
+import { buildMapStreet } from './map/mapStreet';
 import type { MapWorld } from './map/mapWorld';
-import type { People } from './people';
 
-/** With a locally baked real map, it replaces the placeholder road loop (and its street life). */
+/** With a locally baked real map, it replaces the practice road loop; the street life moves onto the real roads. */
 export function buildWorld(layout: HouseLayoutSpec, map: MapWorld | null = null) {
   const house = buildHouse(layout);
-  const neighborhood = map
-    ? {
-        group: map.group,
-        colliders: [],
-        cameraBlockers: [],
-        // ponytail: no street people on the real map yet (MAP_PLAN P4); talkers are simply not added
-        people: { interactables: [], notify: () => {}, addTalker: () => {}, update: () => {} } as People,
-        rickshaws: [],
-        update: () => {},
-      }
-    : buildNeighborhood();
-  const friend = buildFriend();
+  const neighborhood = map ? buildMapStreet(map) : buildNeighborhood();
+  if (map) neighborhood.group.add(map.group);
+  const friend = buildFriend(map?.manifest.street.friend);
   const solid = [...house.colliders, ...neighborhood.colliders, ...friend.colliders];
   const blockers = [...house.cameraBlockers, ...neighborhood.cameraBlockers];
   map?.attach(solid, blockers); // tiles add and remove their colliders in these arrays as they stream

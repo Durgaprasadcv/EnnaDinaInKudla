@@ -1,6 +1,8 @@
 # MAP_PLAN.md — Real neighbourhood from OpenStreetMap (M4, items V and W)
 
-Status: **plan for review**. Nothing here is built yet.
+Status: **P1 is playable on the owner's PC** with the full 10 km baked. The home plot, street life and friend sit on the real roads, with a guided route between home and the friend.
+
+Setup: put `lat`, `lon`, `radiusKm` and optionally `friend: { lat, lon }` in `map.local.json`, then `npm run map:fetch` and `npm run map:bake`. Fetching uses a fixed world grid of about 2.7 km blocks, so the map servers never see the centre point. `npm run dev` picks the map up; public builds never include it and use the practice loop.
 
 ## Owner decisions (29 Dec 2026)
 

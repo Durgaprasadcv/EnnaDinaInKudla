@@ -294,8 +294,8 @@ export abstract class VehicleBase {
 
   /** Ride the terrain: height from the ground under the wheels, nose and side tilt from front/back and left/right. */
   private followGround(groundHeightAt: GroundAt, dt: number): void {
-    const half = this.id === 'car' ? 1.3 : 0.65; // half the wheelbase
-    const side = this.id === 'car' ? 0.75 : 0.01;
+    const half = { car: 1.3, bike: 0.65, friend: 1.38 }[this.id]; // half the wheelbase
+    const side = this.id === 'bike' ? 0.01 : 0.78;
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = -fz, rz = fx;
     const at = (u: number, v: number) =>
       this.groundUnder(groundHeightAt, this.position.x + fx * u + rx * v, this.position.z + fz * u + rz * v) ?? this.position.y;
@@ -303,7 +303,7 @@ export abstract class VehicleBase {
     const k = Math.min(1, dt * 10);
     this.position.y += ((front + back) / 2 - this.position.y) * k;
     this.slopePitch += (Math.atan2(front - back, half * 2) - this.slopePitch) * k;
-    this.slopeRoll += (this.id === 'car' ? Math.atan2(right - left, side * 2) - this.slopeRoll : -this.slopeRoll) * k;
+    this.slopeRoll += (this.id !== 'bike' ? Math.atan2(right - left, side * 2) - this.slopeRoll : -this.slopeRoll) * k;
   }
 
   protected syncTransform(): void {

@@ -515,3 +515,8 @@ body {
     transition: none;
   }
 }
+.map-credit {
+  margin-top: 14px;
+  font-size: 11px;
+  color: #a9b8bd;
+}
