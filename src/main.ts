@@ -401,16 +401,22 @@ function bootstrap(map: MapWorld | null): void {
           return;
         }
         // Keep pointer lock active when mounting so driving never triggers a pause.
-        player.setAvatarVisible(false);
-        vehicle.swingDoor(player.position.x, player.position.z);
-        vehicle.enter();
-        driving = id;
-        store.setMode(id === 'bike' ? 'RIDING_BIKE' : 'DRIVING_CAR');
-        store.showNotice(
-          id === 'bike'
-            ? 'Riding Scooter — WASD to ride, C for camera, E/F to exit'
-            : `Driving ${vehicle.displayName} — WASD to drive, C for camera, E/F to exit`
-        );
+        const takeSeat = (): void => {
+          player.setAvatarVisible(false);
+          vehicle.enter();
+          driving = id;
+          store.setMode(id === 'bike' ? 'RIDING_BIKE' : 'DRIVING_CAR');
+          store.showNotice(
+            id === 'bike'
+              ? 'Riding Scooter — WASD to ride, C for camera, E/F to exit'
+              : `Driving ${vehicle.displayName} — WASD to drive, C for camera, E/F to exit`
+          );
+        };
+        // Step in: walk to the door as it swings open, then sit into the seat
+        vehicle.swingDoor(player.position.x, player.position.z, 1.5);
+        const path = vehicle.boardingPath(player.position.x, player.position.z);
+        if (path) player.beginBoarding(path, takeSeat);
+        else takeSeat();
       },
     });
   }
