@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { AABBCollider, Anchor, InputState, KeyId } from '../core/types';
+import type { AABBCollider, Anchor, InputState, KeyId, WorldSnapshot } from '../core/types';
 import { CONFIG } from '../core/config';
-import { resolveCircleCollisions } from './collision';
+import { isCircleBlocked, resolveCircleCollisions } from './collision';
+import { buildAvatar as buildRig, poseAvatar, type AvatarRig } from '../core/avatar';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -10,10 +11,6 @@ function clamp(value: number, min: number, max: number): number {
 function lerpAngle(a: number, b: number, t: number): number {
   const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
   return a + diff * t;
-}
-
-function isInsideHouse(x: number, z: number): boolean {
-  return x >= -5.6 && x <= 5.6 && z >= -5.6 && z <= 3.95;
 }
 
 export class PlayerController {
@@ -25,15 +22,14 @@ export class PlayerController {
   pitch = 0;
   private avatarYaw = 0;
 
-  private leftLeg = new THREE.Group();
-  private rightLeg = new THREE.Group();
-  private leftArm = new THREE.Group();
-  private rightArm = new THREE.Group();
+  private rig!: AvatarRig;
   private heldKeyBadge: THREE.Mesh;
   private walkPhase = 0;
+  private clock = 0;
 
   private seatedAnchor: Anchor;
   private standPosition: THREE.Vector3;
+  private currentCamDist: number = CONFIG.player.followDistance;
   private transitioning = false;
   private transitionProgress = 0;
   private transitionToSeat = false;
@@ -52,60 +48,8 @@ export class PlayerController {
 
   private buildAvatar(): THREE.Mesh {
     this.avatar.name = 'player_avatar';
-
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#c68b59', roughness: 0.78 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: '#241e1b', roughness: 0.85 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: '#1f7a8c', roughness: 0.72 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: '#2b3440', roughness: 0.82 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: '#e6e8eb', roughness: 0.65 });
-
-    // Torso (front faces -Z to match yaw=0 convention)
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.24), shirtMat);
-    torso.position.set(0, 1.07, 0);
-    torso.castShadow = true;
-    this.avatar.add(torso);
-
-    // Head & hair
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.3), skinMat);
-    head.position.set(0, 1.56, 0);
-    head.castShadow = true;
-    this.avatar.add(head);
-
-    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.32), hairMat);
-    hair.position.set(0, 1.71, 0.01);
-    hair.castShadow = true;
-    this.avatar.add(hair);
-
-    // Legs
-    const setupLeg = (pivot: THREE.Group, x: number): void => {
-      pivot.position.set(x, 0.78, 0);
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.68, 0.19), pantsMat);
-      leg.position.set(0, -0.34, 0);
-      leg.castShadow = true;
-      pivot.add(leg);
-      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.1, 0.26), shoeMat);
-      shoe.position.set(0, -0.73, -0.04);
-      shoe.castShadow = true;
-      pivot.add(shoe);
-      this.avatar.add(pivot);
-    };
-    setupLeg(this.leftLeg, -0.12);
-    setupLeg(this.rightLeg, 0.12);
-
-    // Arms
-    const setupArm = (pivot: THREE.Group, x: number): void => {
-      pivot.position.set(x, 1.32, 0);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.14), shirtMat);
-      arm.position.set(0, -0.22, 0);
-      arm.castShadow = true;
-      pivot.add(arm);
-      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), skinMat);
-      hand.position.set(0, -0.5, 0);
-      pivot.add(hand);
-      this.avatar.add(pivot);
-    };
-    setupArm(this.leftArm, -0.31);
-    setupArm(this.rightArm, 0.31);
+    this.rig = buildRig();
+    this.avatar.add(this.rig.root);
 
     // Small glowing fob in right hand indicating held key
     const keyBadge = new THREE.Mesh(
@@ -117,9 +61,9 @@ export class PlayerController {
         roughness: 0.3,
       })
     );
-    keyBadge.position.set(0, -0.59, -0.06);
+    keyBadge.position.set(0, -0.07, -0.03);
     keyBadge.visible = false;
-    this.rightArm.add(keyBadge);
+    this.rig.hand.add(keyBadge);
 
     return keyBadge;
   }
@@ -153,6 +97,7 @@ export class PlayerController {
     this.avatarYaw = this.seatedAnchor.yaw;
     this.pitch = -0.05;
     this.walkPhase = 0;
+    this.currentCamDist = CONFIG.player.followDistance;
     this.avatar.visible = false;
   }
 
@@ -160,7 +105,7 @@ export class PlayerController {
     return this.transitioning;
   }
 
-  beginStandUp(colliders: AABBCollider[], onComplete: () => void): void {
+  beginStandUp(world: WorldSnapshot, onComplete: () => void): void {
     if (this.transitioning) return;
     this.transitioning = true;
     this.transitionToSeat = false;
@@ -186,7 +131,7 @@ export class PlayerController {
     this.syncAvatarTransform(0, false, false);
     this.avatar.visible = true;
 
-    const endCam = this.computeFollowCameraPos(colliders);
+    const endCam = this.computeFollowCameraPos(world, 0, true);
     this.transitionEndPos.copy(endCam);
     this.transitionEndLook.set(
       this.position.x,
@@ -235,7 +180,11 @@ export class PlayerController {
     this.avatar.visible = true;
   }
 
-  private computeFollowCameraPos(colliders: AABBCollider[]): THREE.Vector3 {
+  private computeFollowCameraPos(
+    world: WorldSnapshot,
+    dt: number,
+    snap = false
+  ): THREE.Vector3 {
     const pivot = new THREE.Vector3(
       this.position.x,
       this.position.y + CONFIG.player.followPivotHeight,
@@ -249,44 +198,51 @@ export class PlayerController {
     const dirY = sinP;
     const dirZ = Math.cos(this.yaw) * cosP;
 
-    const maxDist = CONFIG.player.followDistance;
-    const minDist = CONFIG.player.followMinDistance;
+    const maxDist: number = CONFIG.player.followDistance;
+    const minDist: number = CONFIG.player.followMinDistance;
+    const camRadius: number = CONFIG.player.cameraRadius;
 
-    // Simple ray-march pull-in against solid colliders so camera never sits behind a wall
-    let chosenDist: number = maxDist;
-    const steps = 16;
-    const margin = 0.22;
+    // Fine sphere-sweep against shared camera blockers: immediate pull-in, smooth ease-out.
+    const blockers = world.cameraBlockers as AABBCollider[];
+    let clearDist: number = maxDist;
+    const steps = 28;
     for (let i = 1; i <= steps; i++) {
       const d = (maxDist * i) / steps;
       const sx = pivot.x + dirX * d;
       const sz = pivot.z + dirZ * d;
-      let hit = false;
-      for (const box of colliders) {
-        // Ignore low furniture/walls so third-person camera looks smoothly over them
-        if (box.maxY !== undefined && box.maxY < 1.35) continue;
-        if (
-          sx >= box.minX - margin &&
-          sx <= box.maxX + margin &&
-          sz >= box.minZ - margin &&
-          sz <= box.maxZ + margin
-        ) {
-          hit = true;
-          break;
-        }
-      }
-      if (hit) {
-        chosenDist = Math.max(minDist, d - maxDist / steps);
+      if (isCircleBlocked(sx, sz, camRadius, blockers)) {
+        const prevD = (maxDist * (i - 1)) / steps;
+        clearDist = Math.max(minDist, prevD);
         break;
       }
     }
 
-    const outX = pivot.x + dirX * chosenDist;
-    let outY = pivot.y + dirY * chosenDist;
-    const outZ = pivot.z + dirZ * chosenDist;
+    if (snap || clearDist < this.currentCamDist) {
+      // Pull in immediately on obstruction so camera never clips behind walls
+      this.currentCamDist = clearDist;
+    } else {
+      // Ease back out gently when space opens up
+      this.currentCamDist += (clearDist - this.currentCamDist) * Math.min(1, dt * 6.5);
+    }
 
-    // Keep camera below ceiling slab when inside the house footprint
-    if (isInsideHouse(pivot.x, pivot.z) || isInsideHouse(outX, outZ)) {
-      outY = Math.min(outY, CONFIG.player.houseCeilingY);
+    const outX = pivot.x + dirX * this.currentCamDist;
+    let outY = pivot.y + dirY * this.currentCamDist;
+    const outZ = pivot.z + dirZ * this.currentCamDist;
+
+    // Apply layout-driven ceiling/porch clamp via WorldSnapshot.indoorRects + ceilingY
+    const insideIndoor = world.indoorRects.some(
+      (r) =>
+        (pivot.x >= r.minX - 0.1 &&
+          pivot.x <= r.maxX + 0.1 &&
+          pivot.z >= r.minZ - 0.1 &&
+          pivot.z <= r.maxZ + 0.1) ||
+        (outX >= r.minX - 0.1 &&
+          outX <= r.maxX + 0.1 &&
+          outZ >= r.minZ - 0.1 &&
+          outZ <= r.maxZ + 0.1)
+    );
+    if (insideIndoor) {
+      outY = Math.min(outY, world.ceilingY);
     }
     outY = Math.max(0.45, outY);
 
@@ -297,21 +253,11 @@ export class PlayerController {
     this.avatar.position.copy(this.position);
     this.avatar.rotation.y = this.avatarYaw;
 
-    if (moving) {
-      this.walkPhase += dt * (sprinting ? 13.5 : 9.2);
-      const swing = Math.sin(this.walkPhase) * (sprinting ? 0.65 : 0.44);
-      this.leftLeg.rotation.x = swing;
-      this.rightLeg.rotation.x = -swing;
-      this.leftArm.rotation.x = -swing * 0.75;
-      this.rightArm.rotation.x = this.heldKeyBadge.visible ? -0.35 : swing * 0.75;
-    } else {
-      const damp = Math.min(1, dt * 12);
-      this.leftLeg.rotation.x *= 1 - damp;
-      this.rightLeg.rotation.x *= 1 - damp;
-      this.leftArm.rotation.x *= 1 - damp;
-      const rightRest = this.heldKeyBadge.visible ? -0.32 : 0;
-      this.rightArm.rotation.x += (rightRest - this.rightArm.rotation.x) * damp;
-    }
+    this.clock += dt;
+    // Cadence follows ground speed so feet don't skate (stride ~2.2 m walking, ~2.8 m running)
+    if (moving) this.walkPhase += dt * Math.PI * 2 * (sprinting ? CONFIG.player.sprintSpeed / 2.8 : CONFIG.player.walkSpeed / 2.2);
+    const pose = moving ? (sprinting ? 'run' : 'walk') : 'stand';
+    poseAvatar(this.rig, pose, this.walkPhase, this.clock, dt, this.heldKeyBadge.visible);
   }
 
   updateTransition(dt: number, camera: THREE.PerspectiveCamera): void {
@@ -357,7 +303,9 @@ export class PlayerController {
       return;
     }
 
-    const sens = CONFIG.player.lookSensitivity;
+    const sens = input.pointerLocked
+      ? CONFIG.player.lookSensitivity
+      : CONFIG.player.dragSensitivity;
     this.yaw -= input.lookDeltaX * sens;
     this.pitch -= input.lookDeltaY * sens;
 
@@ -388,7 +336,8 @@ export class PlayerController {
   updateWalking(
     dt: number,
     input: InputState,
-    colliders: AABBCollider[],
+    world: WorldSnapshot,
+    vehicleColliders: AABBCollider[],
     camera: THREE.PerspectiveCamera
   ): void {
     if (this.transitioning) {
@@ -398,8 +347,10 @@ export class PlayerController {
 
     this.avatar.visible = true;
 
-    // Mouse orbit from pointer-locked deltas (zero when not pointer-locked)
-    const sens = CONFIG.player.lookSensitivity;
+    // Mouse orbit from pointer-locked deltas or click-and-drag fallback
+    const sens = input.pointerLocked
+      ? CONFIG.player.lookSensitivity
+      : CONFIG.player.dragSensitivity;
     this.yaw -= input.lookDeltaX * sens;
     this.pitch = clamp(
       this.pitch + input.lookDeltaY * sens,
@@ -426,22 +377,28 @@ export class PlayerController {
     }
 
     const speed = input.sprint ? CONFIG.player.sprintSpeed : CONFIG.player.walkSpeed;
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
     this.position.x += moveX * speed * dt;
     this.position.z += moveZ * speed * dt;
 
-    resolveCircleCollisions(this.position, CONFIG.player.radius, colliders);
+    const allColliders = [...world.solidColliders, ...vehicleColliders];
+    resolveCircleCollisions(this.position, CONFIG.player.radius, allColliders);
 
-    const inHouse =
-      this.position.x >= -5.6 &&
-      this.position.x <= 5.6 &&
-      this.position.z >= -5.6 &&
-      this.position.z <= 3.9;
-    const targetFloorY = inHouse ? CONFIG.world.floorY : CONFIG.world.groundY;
-    this.position.y += (targetFloorY - this.position.y) * Math.min(1, dt * 12);
+    // Prevent stepping onto non-walkable ground (e.g., coastal ocean)
+    const targetFloorY = world.groundHeightAt(this.position.x, this.position.z);
+    if (targetFloorY === null) {
+      this.position.x = prevX;
+      this.position.z = prevZ;
+    } else {
+      this.position.y += (targetFloorY - this.position.y) * Math.min(1, dt * 12);
+    }
 
     this.syncAvatarTransform(dt, moving, input.sprint);
 
-    const camPos = this.computeFollowCameraPos(colliders);
+    const camPos = this.computeFollowCameraPos(world, dt, false);
+    // Avoid blocking the lens with the character's head when pulled very close to a wall
+    this.avatar.visible = this.currentCamDist >= 1.15;
     camera.position.copy(camPos);
     camera.lookAt(
       this.position.x,

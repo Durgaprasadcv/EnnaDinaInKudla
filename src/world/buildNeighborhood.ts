@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../core/types';
 import { CONFIG } from '../core/config';
+import { buildAvatar, poseAvatar, MY_LOOK, type AvatarRig } from '../core/avatar';
 
 export interface NeighborhoodBuildResult {
   group: THREE.Group;
   colliders: AABBCollider[];
+  cameraBlockers: AABBCollider[];
   update: (time: number) => void;
 }
 
@@ -308,10 +310,61 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     }
   }
 
+  // Neighbours strolling the outer footpath of the road loop (visual only, no collision)
+  const walkW = roadCenterEastX - roadCenterWestX + roadWidth + 3.2;
+  const walkD = roadCenterSouthZ - roadCenterNorthZ + roadWidth + 3.2;
+  const perimeter = 2 * (walkW + walkD);
+  const pointOnLoop = (d: number): [number, number, number] => {
+    d = ((d % perimeter) + perimeter) % perimeter;
+    const x0 = roadCenterWestX - (roadWidth + 3.2) / 2;
+    const z0 = roadCenterNorthZ - (roadWidth + 3.2) / 2;
+    if (d < walkW) return [x0 + d, z0, -Math.PI / 2];
+    d -= walkW;
+    if (d < walkD) return [x0 + walkW, z0 + d, Math.PI];
+    d -= walkD;
+    if (d < walkW) return [x0 + walkW - d, z0 + walkD, Math.PI / 2];
+    d -= walkW;
+    return [x0, z0 + walkD - d, 0];
+  };
+  const outfits: Array<[string, string, string, 'short' | 'long' | 'bald']> = [
+    ['#9b6a43', '#f2f2f2', '#f2f2f2', 'bald'],  // white shirt & mundu
+    ['#c68b59', '#d6336c', '#d6336c', 'long'],  // saree pink
+    ['#8a5a3b', '#f4a261', '#3d405b', 'short'],
+    ['#b97a4f', '#2a9d8f', '#e9c46a', 'long'],
+    ['#7c4f32', '#e76f51', '#264653', 'short'],
+    ['#a8714a', '#ffffff', '#1d3557', 'short'],
+  ];
+  const walkers: Array<{ rig: AvatarRig; offset: number; speed: number }> = outfits.map(
+    ([skin, shirt, pants, hairStyle], i) => {
+      const rig = buildAvatar({
+        ...MY_LOOK, skin, shirt, pants, hairStyle,
+        beard: i % 3 === 2, mustache: i % 2 === 0, glasses: i === 5,
+        heightM: 1.55 + (i % 3) * 0.1,
+      });
+      group.add(rig.root);
+      return { rig, offset: (perimeter / outfits.length) * i, speed: (1.1 + (i % 3) * 0.25) * (i % 2 ? -1 : 1) };
+    }
+  );
+
+  const cameraBlockers: AABBCollider[] = colliders
+    .filter((c) => c.maxY === undefined || c.maxY >= 1.0) // plan: only obstacles under 1.0 m are skipped
+    .map((c) => ({
+      ...c,
+      minY: c.minY ?? 0,
+      maxY: c.maxY ?? 8,
+    }));
+
   return {
     group,
     colliders,
+    cameraBlockers,
     update: (time: number) => {
+      for (const w of walkers) {
+        const [x, z, yaw] = pointOnLoop(w.offset + w.speed * time);
+        w.rig.root.position.set(x, 0, z);
+        w.rig.root.rotation.y = w.speed < 0 ? yaw + Math.PI : yaw;
+        poseAvatar(w.rig, 'walk', time * Math.abs(w.speed) * 4.2, time, 1);
+      }
       for (const entry of palmCrowns) {
         entry.crown.rotation.z = Math.sin(time * 1.1 + entry.phase) * 0.045;
         entry.crown.rotation.x = Math.cos(time * 0.9 + entry.phase) * 0.035;

@@ -24,6 +24,22 @@ export interface AABBCollider {
   maxY?: number;
 }
 
+export interface FloorRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface WorldSnapshot {
+  anchors: Readonly<HouseLayoutSpec['anchors']>;
+  solidColliders: readonly AABBCollider[];
+  cameraBlockers: readonly AABBCollider[]; // minY and maxY always set
+  indoorRects: readonly FloorRect[];      // rooms[] plus porch canopy
+  ceilingY: number;                       // camera stays below this inside indoorRects
+  groundHeightAt: (x: number, z: number) => number | null;
+}
+
 export interface Interactable {
   id: string;
   kind: string; // V1: 'chair' | 'key_car' | 'key_bike' | 'vehicle_car' | 'vehicle_bike'. Open so M4 (friend's house/car) needs no contract change.
@@ -38,14 +54,15 @@ export interface InputState {
   turn: number;                 // -1..1 (D/Right = -1, A/Left = +1)
   sprint: boolean;
   handbrake: boolean;
-  interactPressed: boolean;     // edge-triggered E
-  standPressed: boolean;        // edge-triggered Space when seated
-  exitPressed: boolean;         // edge-triggered E or F when driving
+  interactPressed: boolean;     // E routed to walking
+  standPressed: boolean;        // E or Space routed to seated mode
+  exitPressed: boolean;         // E or F routed to driving or riding
   cameraTogglePressed: boolean; // edge-triggered C
   resetPressed: boolean;        // edge-triggered R
-  lookDeltaX: number;
-  lookDeltaY: number;
+  lookDeltaX: number; // CSS pixels from pointer lock or dragging since the last sample
+  lookDeltaY: number; // CSS pixels from pointer lock or dragging since the last sample
   pointerLocked: boolean;
+  paused: boolean;
 }
 
 export interface HudSnapshot {
@@ -56,9 +73,12 @@ export interface HudSnapshot {
   speedKmh: number;
   cameraView: CameraView;
   pointerLocked: boolean;
+  paused: boolean;
   playerX: number;
   playerZ: number;
   playerYaw: number;
+  carPos: Vec3;
+  bikePos: Vec3;
 }
 
 export interface Anchor {

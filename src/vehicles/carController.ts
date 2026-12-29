@@ -38,96 +38,88 @@ export class CarController extends VehicleBase {
   }
 
   private buildMesh(): void {
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: '#d93829',
-      roughness: 0.32,
-      metalness: 0.45,
+    // Boxy 5-door off-roader: kinetic yellow body, black roof, flares and bumpers. Nose faces -Z.
+    const paint = new THREE.MeshStandardMaterial({ color: '#f2e22a', roughness: 0.35, metalness: 0.1 });
+    const black = new THREE.MeshStandardMaterial({ color: '#1c1f22', roughness: 0.7 });
+    const glass = new THREE.MeshStandardMaterial({
+      color: '#20303e', roughness: 0.1, metalness: 0.6,
+      transparent: true, opacity: 0.45, // see the driver through the windows
     });
-    const trimMat = new THREE.MeshStandardMaterial({ color: '#24292e', roughness: 0.65 });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: '#20303e',
-      roughness: 0.15,
-      metalness: 0.6,
-    });
+    const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, rx = 0) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z);
+      mesh.rotation.x = rx;
+      mesh.castShadow = true;
+      this.bodyTilt.add(mesh);
+      return mesh;
+    };
 
-    // Lower chassis (front nose is at -Z)
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 4.1), bodyMat);
-    chassis.position.set(0, 0.62, 0);
-    chassis.castShadow = true;
-    chassis.receiveShadow = true;
-    this.bodyTilt.add(chassis);
+    box(1.6, 0.6, 3.9, paint, 0, 0.78, 0);            // lower body
+    box(1.62, 0.14, 2.1, black, 0, 0.5, 0);           // side sills
+    for (const fx of [-0.82, 0.82]) {
+      for (const fz of [-1.32, 1.32]) box(0.1, 0.2, 0.98, black, fx, 0.74, fz); // fender flares
+    }
+    box(1.68, 0.22, 0.2, black, 0, 0.52, -1.98);      // front bumper
+    box(1.68, 0.22, 0.2, black, 0, 0.52, 1.98);       // rear bumper
 
-    // Front hood taper
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.16, 1.1), bodyMat);
-    hood.position.set(0, 0.96, -1.35);
-    hood.rotation.x = 0.08;
-    hood.castShadow = true;
-    this.bodyTilt.add(hood);
+    // Cabin: yellow pillars, black roof, glass all round
+    for (const px of [-0.76, 0.76]) {
+      for (const pz of [-1.08, -0.1, 0.78, 1.66]) box(0.08, 0.64, 0.09, paint, px, 1.4, pz);
+    }
+    box(1.58, 0.08, 2.86, black, 0, 1.74, 0.29);      // roof
+    box(1.5, 0.6, 2.8, glass, 0, 1.4, 0.29);          // side and rear glass
+    box(1.46, 0.6, 0.05, glass, 0, 1.4, -1.12, -0.1); // upright windscreen
+    box(1.56, 0.06, 0.9, paint, 0, 1.09, -1.5);       // flat bonnet
 
-    // Cabin
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.68, 2.1), bodyMat);
-    cabin.position.set(0, 1.24, 0.15);
-    cabin.castShadow = true;
-    this.bodyTilt.add(cabin);
-
-    // Windshield & side windows
-    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.5, 0.06), glassMat);
-    frontGlass.position.set(0, 1.22, -0.88);
-    frontGlass.rotation.x = -0.34;
-    this.bodyTilt.add(frontGlass);
-
-    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.46, 0.06), glassMat);
-    rearGlass.position.set(0, 1.22, 1.17);
-    rearGlass.rotation.x = 0.34;
-    this.bodyTilt.add(rearGlass);
-
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 1.6), glassMat);
-    sideGlass.position.set(0, 1.26, 0.16);
-    this.bodyTilt.add(sideGlass);
-
-    // Bumpers
-    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.22, 0.18), trimMat);
-    frontBumper.position.set(0, 0.38, -2.06);
-    this.bodyTilt.add(frontBumper);
-
-    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.22, 0.18), trimMat);
-    rearBumper.position.set(0, 0.38, 2.06);
-    this.bodyTilt.add(rearBumper);
-
-    // Headlights (-Z)
-    const headMat = new THREE.MeshBasicMaterial({ color: '#fff7d6' });
-    for (const sx of [-0.66, 0.66]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.06), headMat);
-      hl.position.set(sx, 0.7, -2.06);
-      this.bodyTilt.add(hl);
+    // Slotted black grille with round headlights
+    box(1.0, 0.3, 0.05, black, 0, 0.88, -1.96);
+    for (let i = -2; i <= 2; i++) box(0.04, 0.24, 0.02, paint, i * 0.17, 0.88, -1.99);
+    const lampMat = new THREE.MeshBasicMaterial({ color: '#fff7d6' });
+    const chrome = new THREE.MeshStandardMaterial({ color: '#cfd6de', metalness: 0.9, roughness: 0.2 });
+    for (const sx of [-0.62, 0.62]) {
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 18), chrome);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(sx, 0.88, -1.96);
+      this.bodyTilt.add(ring);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 18), lampMat);
+      lamp.rotation.x = Math.PI / 2;
+      lamp.position.set(sx, 0.88, -1.975);
+      this.bodyTilt.add(lamp);
     }
 
-    // Taillights (+Z)
+    // Tail lamps low in the rear bumper, spare wheel on the tailgate
     const tailMat = new THREE.MeshBasicMaterial({ color: '#ff2e2e' });
-    for (const sx of [-0.66, 0.66]) {
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.15, 0.06), tailMat);
-      tl.position.set(sx, 0.72, 2.06);
+    for (const sx of [-0.7, 0.7]) {
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.04), tailMat);
+      tl.position.set(sx, 0.55, 2.09);
       this.bodyTilt.add(tl);
     }
+    const spare = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.11, 10, 22), black);
+    spare.position.set(0, 1.0, 2.07);
+    spare.castShadow = true;
+    this.bodyTilt.add(spare);
 
-    // Side mirrors
-    for (const sx of [-1.02, 1.02]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.14), bodyMat);
-      m.position.set(sx, 1.02, -0.68);
-      this.bodyTilt.add(m);
-    }
+    for (const sx of [-0.86, 0.86]) box(0.14, 0.12, 0.08, black, sx, 1.18, -0.98); // mirrors
 
-    // Wheels (attached to group, not tilted chassis, so tires stay grounded)
+    // Driver behind the wheel, matching the first-person seat offset
+    this.addRider('drive', CONFIG.car.fpOffset.x, 0.8, 0.22);
+    const steering = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 8, 20), black);
+    steering.position.set(CONFIG.car.fpOffset.x, 1.22, -0.36);
+    steering.rotation.x = -0.45;
+    this.bodyTilt.add(steering);
+
+    // Chunky off-road wheels (on the group, not the tilting body, so they stay grounded)
     const wheelPositions: Array<[number, number, boolean]> = [
-      [-0.96, -1.28, true],
-      [0.96, -1.28, true],
-      [-0.96, 1.28, false],
-      [0.96, 1.28, false],
+      [-0.74, -1.32, true],
+      [0.74, -1.32, true],
+      [-0.74, 1.32, false],
+      [0.74, 1.32, false],
     ];
     for (const [wx, wz, isFront] of wheelPositions) {
       const pivot = new THREE.Group();
-      pivot.position.set(wx, 0.34, wz);
+      pivot.position.set(wx, 0.36, wz);
       const wheel = makeWheel();
+      wheel.scale.setScalar(1.06);
       pivot.add(wheel);
       this.group.add(pivot);
       this.wheels.push(wheel);
@@ -144,7 +136,7 @@ export class CarController extends VehicleBase {
 
   protected override updateVisuals(dt: number, _input: InputState | null): void {
     // Spin wheels proportionally to velocity
-    const spinDelta = -(this.speed / 0.34) * dt;
+    const spinDelta = -(this.speed / 0.36) * dt;
     for (const w of this.wheels) {
       w.rotation.x += spinDelta;
     }
