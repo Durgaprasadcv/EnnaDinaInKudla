@@ -341,6 +341,8 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
         ...MY_LOOK, skin, shirt, pants, hairStyle,
         beard: i % 3 === 2, mustache: i % 2 === 0, glasses: i === 5,
         heightM: 1.55 + (i % 3) * 0.1,
+        build: 1 + (i % 2) * 0.1,
+        beardColor: '#1b1715',
       });
       group.add(rig.root);
       return { rig, offset: (perimeter / outfits.length) * i, speed: (1.1 + (i % 3) * 0.25) * (i % 2 ? -1 : 1) };

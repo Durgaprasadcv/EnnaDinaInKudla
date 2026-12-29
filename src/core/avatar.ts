@@ -5,16 +5,20 @@ import * as THREE from 'three';
  * Shared by the walking player, the bike rider and the car driver.
  */
 export const MY_LOOK = {
-  skin: '#b97a4f',
-  hair: '#1c1714',
-  hairStyle: 'short' as 'short' | 'long' | 'bald',
+  // From the owner's selfie: warm medium-brown skin, thick messy dark hair,
+  // full beard going grey, blue round-neck tee, broad build.
+  skin: '#8a5a3c',
+  hair: '#1b1715',
+  beardColor: '#3e3834', // salt-and-pepper
+  hairStyle: 'messy' as 'short' | 'messy' | 'long' | 'bald',
   beard: true,
   mustache: true,
   glasses: false,
-  shirt: '#2f6f8f',
+  shirt: '#3d6db3',
   pants: '#2b3440',
   shoes: '#e6e8eb',
   heightM: 1.75, // whole figure scales to this
+  build: 1.18, // 1 = slim; widens torso, waist and shoulders
 };
 export type Look = typeof MY_LOOK;
 
@@ -87,9 +91,10 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
   const body = new THREE.Group();
   body.position.y = HIP_Y;
   scaled.add(body);
-  part(new THREE.CylinderGeometry(0.15, 0.14, 0.14, 10), pants, 0, 0.04, 0, body); // waist / belt line
+  const waist = part(new THREE.CylinderGeometry(0.15, 0.14, 0.14, 10), pants, 0, 0.04, 0, body); // waist / belt line
+  waist.scale.set(look.build, 1, look.build);
   const torso = part(new THREE.CapsuleGeometry(0.15, 0.26, 4, 10), shirt, 0, 0.3, 0, body);
-  torso.scale.set(1.25, 1, 0.78);
+  torso.scale.set(1.25 * look.build, 1, 0.78 * look.build * look.build); // broad builds carry it in front too
   part(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8), skin, 0, 0.56, 0, body); // neck
 
   const head = new THREE.Group();
@@ -105,10 +110,17 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
     const cap = part(new THREE.SphereGeometry(0.122, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), hairM, 0, 0.03, 0.012, head);
     cap.scale.set(1.02, 1.12, 1.06);
     if (look.hairStyle === 'long') part(new THREE.BoxGeometry(0.22, 0.2, 0.06), hairM, 0, -0.06, 0.1, head);
+    if (look.hairStyle === 'messy') {
+      // A few tufts on top for volume
+      for (const [tx, tz, r] of [[-0.05, 0.0, 0.06], [0.05, -0.02, 0.058], [0, 0.05, 0.062], [0.02, -0.06, 0.05]]) {
+        part(new THREE.SphereGeometry(r, 8, 6), hairM, tx, 0.1, tz, head);
+      }
+    }
   }
   if (look.beard) {
-    const beard = part(new THREE.SphereGeometry(0.105, 12, 8, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45), hairM, 0, -0.02, -0.012, head);
-    beard.scale.set(1.04, 1.15, 1.04);
+    const beardM = mat(look.beardColor, 0.95);
+    const beard = part(new THREE.SphereGeometry(0.105, 12, 8, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45), beardM, 0, -0.02, -0.012, head);
+    beard.scale.set(1.08, 1.3, 1.08); // full beard down onto the neck
   }
   if (look.mustache) part(new THREE.BoxGeometry(0.07, 0.015, 0.02), hairM, 0, -0.042, -0.118, head);
   if (look.glasses) {
@@ -134,8 +146,8 @@ export function buildAvatar(look: Look = MY_LOOK): AvatarRig {
     part(new THREE.SphereGeometry(0.045, 8, 6), skin, 0, 0, 0, hand);
     return { shoulder, elbow, hand };
   };
-  const AL = arm(-0.215);
-  const AR = arm(0.215);
+  const AL = arm(-0.215 * look.build);
+  const AR = arm(0.215 * look.build);
 
   return {
     root, body,

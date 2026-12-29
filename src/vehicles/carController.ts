@@ -39,7 +39,7 @@ export class CarController extends VehicleBase {
 
   private buildMesh(): void {
     // Boxy 5-door off-roader: kinetic yellow body, black roof, flares and bumpers. Nose faces -Z.
-    const paint = new THREE.MeshStandardMaterial({ color: '#f2e22a', roughness: 0.35, metalness: 0.1 });
+    const paint = new THREE.MeshStandardMaterial({ color: '#c6e13a', roughness: 0.3, metalness: 0.15 }); // kinetic yellow (lime), from the owner's video
     const black = new THREE.MeshStandardMaterial({ color: '#1c1f22', roughness: 0.7 });
     const glass = new THREE.MeshStandardMaterial({
       color: '#20303e', roughness: 0.1, metalness: 0.6,
