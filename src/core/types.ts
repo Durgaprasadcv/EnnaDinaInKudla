@@ -23,6 +23,8 @@ export interface AABBCollider {
   maxZ: number;
   minY?: number;
   maxY?: number;
+  /** Optional footprint [x, z, ...] inside the box (rotated real-map buildings); bodies collide with it instead of the box. */
+  poly?: readonly number[];
 }
 
 export interface FloorRect {
