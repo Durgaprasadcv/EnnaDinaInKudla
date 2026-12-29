@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../../core/types';
+import type { TourLeg } from '../driveTour';
 import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
 import { surfaceGrain } from '../surfaceGrain';
 import { BAYS, STOREY, TREE_KINDS, houseMaterial, luck, treeGeometries } from './mapLook';
@@ -20,6 +21,7 @@ export interface MapManifest {
   overview: Array<{ w: number; p: number[] }>; // [x, z, ...], main roads only, for the minimap
   street: {
     lane: [x0: number, z0: number, x1: number, z1: number] | null; // private lane from the home gate to the road
+    tour?: TourLeg[]; // local-only road legs: temple, tea shop, beach, home
     route: number[]; // x, y, z, ... every 6 m from the home gate to the friend; empty without one
     shops: number | null; // metres along the route with open roadside
     stops: number | null;

@@ -1,6 +1,7 @@
 import type { Anchor, FloorRect, GameMode, HudSnapshot } from '../core/types';
 import { CONFIG } from '../core/config';
 import { LANDMARKS } from '../world/streetLife';
+import { tourDestination, type TourLeg } from '../world/driveTour';
 
 const GAUGE_LEN = 2 * Math.PI * 34 * 0.75; // 270° arc of the r=34 speed ring
 
@@ -37,6 +38,7 @@ export class Hud {
   private pauseOverlayEl: HTMLElement;
   private pauseSubtitleEl: HTMLElement;
   private pauseCtaEl: HTMLElement;
+  private readonly tourToggle: HTMLInputElement;
   private minimapCtx: CanvasRenderingContext2D;
   private northEl: HTMLElement;
   private minimapSpan = 165;
@@ -112,6 +114,7 @@ export class Hud {
               <li><strong>Take your keys</strong><span>Aim and press <kbd>E</kbd> to pick up the <b class="car">Jimny</b> or <b class="bike">scooter</b> key. Take both to swap outside.</span></li>
               <li><strong>Head downstairs</strong><span>Follow the guide to the courtyard. Press <kbd>E</kbd> by a vehicle to get in.</span></li>
             </ol>
+            <label class="tour-toggle"><input id="kudla-tour-toggle" type="checkbox" checked> Show the Kudla drive guide</label>
             <details class="pause-details">
               <summary>Controls</summary>
             <div class="key-grid">
@@ -132,7 +135,7 @@ export class Hud {
             </details>
             <details class="pause-details">
               <summary>Visit a friend</summary>
-              <p>Follow the green <b class="friend">Friend</b> marker. Park, get out, and press <kbd>E</kbd> at your friend to borrow the XEV 9S. Talk to your friend again to return the key.</p>
+              <p>Turn off the Kudla drive guide, then follow the green <b class="friend">Friend</b> marker. Park, get out, and press <kbd>E</kbd> at your friend to borrow the XEV 9S. Talk to your friend again to return the key.</p>
             </details>
           </div>
         </div>
@@ -155,6 +158,7 @@ export class Hud {
     this.pauseOverlayEl = root.querySelector('#hud-pause-overlay')!;
     this.pauseSubtitleEl = root.querySelector('#hud-pause-subtitle')!;
     this.pauseCtaEl = root.querySelector('#hud-pause-cta')!;
+    this.tourToggle = root.querySelector('#kudla-tour-toggle')!;
     const mini = root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = mini.getContext('2d')!;
     this.northEl = root.querySelector('#hud-north')!;
@@ -167,6 +171,16 @@ export class Hud {
       event.stopPropagation();
       onResumeClick();
     });
+  }
+
+  private tour: TourLeg | null = null;
+
+  get tourEnabled(): boolean {
+    return this.tourToggle.checked;
+  }
+
+  setTour(leg: TourLeg | null): void {
+    this.tour = leg;
   }
 
   private realMap: { roads: ReadonlyArray<{ w: number; p: number[] }>; route: readonly number[]; friend: readonly number[] } | null = null;
@@ -211,7 +225,7 @@ export class Hud {
       ctx.stroke();
     };
     for (const r of this.nearRoads.roads) line(r.p, 2, r.w >= 7 ? 2.6 : 1.5, '#1f2c32');
-    line(this.realMap!.route, 3, 2, '#9af3a0');
+    if (!this.tour) line(this.realMap!.route, 3, 2, '#9af3a0');
   }
 
   private clockEl?: HTMLElement;
@@ -368,6 +382,19 @@ export class Hud {
       ctx.fillRect(toX(hMinX + 0.2), toY(hMaxZ), toX(hMaxX - 0.2) - toX(hMinX + 0.2), toY(roadCenterSouthZ) - toY(hMaxZ));
     }
 
+    if (this.tour) {
+      const { points } = this.tour;
+      ctx.strokeStyle = '#f5cc7c';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i < points.length; i += 3) {
+        const x = toX(points[i]), z = toY(points[i + 2]);
+        if (i === 0) ctx.moveTo(x, z);
+        else ctx.lineTo(x, z);
+      }
+      ctx.stroke();
+    }
+
     // House footprint, one rectangle per room (and porch)
     ctx.fillStyle = '#b57454';
     for (const r of rects) {
@@ -393,24 +420,33 @@ export class Hud {
 
     // Landmark labels (outdoors only; indoors the map zooms to the house)
     if (!indoors) {
-      const landmarks = real ? [{ label: 'Friend', x: real.friend[0], z: real.friend[2] }] : LANDMARKS;
+      const tour = this.tour;
+      const places: Array<{ label: string; x: number; z: number; color?: string }> = (real ? [{ label: 'Friend', x: real.friend[0], z: real.friend[2] }] : LANDMARKS)
+        .filter((l) => !tour?.name.startsWith(l.label)) // the drive's own marker replaces it
+        .map((l) => (l.label === 'Friend' ? { ...l, color: '#9af3a0' } : l));
+      if (tour && tour.name !== 'Home') places.push({ label: tour.name, ...tourDestination(tour), color: '#f5cc7c' });
+      const taken = [{ x: homeLabelX, y: homeLabelY, w: 32 }]; // main labels never cover each other, even waiting at the same edge
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = 'rgba(20, 30, 28, 0.85)';
-      for (const l of landmarks) {
-        const isFriend = l.label === 'Friend';
-        ctx.font = isFriend ? 'bold 9px system-ui' : '600 8px system-ui';
-        ctx.fillStyle = isFriend ? '#9af3a0' : '#f7f1df';
+      for (const l of places) {
+        ctx.font = l.color ? 'bold 9px system-ui' : '600 8px system-ui';
+        ctx.fillStyle = l.color ?? '#f7f1df';
         const lx = Math.min(w - 4, Math.max(4, toX(l.x)));
-        let ly = Math.min(h - 4, Math.max(10, toY(l.z)));
-        if (Math.abs(lx - homeX) < 46 && Math.abs(ly - homeY) < 13) ly = homeY + 24; // both waiting at the same edge
+        const ly = Math.min(h - 4, Math.max(10, toY(l.z)));
         ctx.beginPath();
-        ctx.arc(lx, ly, isFriend ? 4 : 2, 0, Math.PI * 2);
-        if (isFriend) ctx.stroke();
+        ctx.arc(lx, ly, l.color ? 4 : 2, 0, Math.PI * 2);
+        if (l.color) ctx.stroke();
         ctx.fill();
         const tw = ctx.measureText(l.label).width;
         const tx = Math.min(w - tw - 2, Math.max(2, lx - tw / 2));
-        ctx.strokeText(l.label, tx, ly - 4);
-        ctx.fillText(l.label, tx, ly - 4);
+        let ty = Math.max(10, ly - 4);
+        if (l.color) {
+          const step = ly > h / 2 ? -11 : 11;
+          while (taken.some((t) => Math.abs(t.y - ty) < 10 && tx < t.x + t.w + 2 && t.x < tx + tw + 2)) ty += step;
+          taken.push({ x: tx, y: ty, w: tw });
+        }
+        ctx.strokeText(l.label, tx, ty);
+        ctx.fillText(l.label, tx, ty);
       }
     }
 

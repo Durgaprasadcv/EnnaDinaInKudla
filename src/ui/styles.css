@@ -545,3 +545,15 @@ body {
     padding-block: 8px;
   }
 }
+.tour-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 9px;
+  color: var(--hud-ink);
+  cursor: pointer;
+}
+
+.tour-toggle input {
+  accent-color: var(--hud-gold);
+}

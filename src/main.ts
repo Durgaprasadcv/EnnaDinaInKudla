@@ -8,6 +8,7 @@ import { InputManager } from './core/input';
 import type { AABBCollider, InputState, SeatSpec, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
 import { buildWorld } from './world/buildWorld';
+import { PRACTICE_TOUR, tourDestination, tourGuide } from './world/driveTour';
 import { loadLocalMap, type MapWorld } from './world/map/mapWorld';
 import { PlayerController, type Seat } from './player/playerController';
 import { InteractionSystem } from './player/interaction';
@@ -174,6 +175,8 @@ function bootstrap(map: MapWorld | null): void {
   const allVehicles = Object.values(vehicles);
   for (const v of allVehicles) scene.add(v.group);
   let driving: VehicleId | null = null;
+  const tour = map ? (map.manifest.street.tour ?? []) : PRACTICE_TOUR;
+  let tourAt = 0; // the next stop, whichever vehicle you take
 
   // The friend can ride along in any vehicle: hip position beside or behind the driver
   const PASSENGER_SEAT = {
@@ -557,6 +560,8 @@ function bootstrap(map: MapWorld | null): void {
   };
 
   const resetAll = (): void => {
+    tourAt = 0;
+    hud.setTour(null);
     chat.close();
     input.exitPointerLock();
     input.clearAll();
@@ -800,8 +805,24 @@ function bootstrap(map: MapWorld | null): void {
       // Guide marker and objective: desk keys -> route -> vehicle; parking when far away
       let goal: GuideGoal | null = null;
       let objective: string | null = null;
+      const touring = activeVehicle?.id === 'car' || activeVehicle?.id === 'bike';
+      let leg = touring && hud.tourEnabled ? tour[tourAt] : undefined;
+      if (activeVehicle && leg) {
+        const stop = tourDestination(leg);
+        if (Math.hypot(activeVehicle.position.x - stop.x, activeVehicle.position.z - stop.z) < 6) {
+          const visited = leg.name;
+          leg = tour[++tourAt];
+          store.showNotice(leg ? `Reached ${visited}. Next stop: ${leg.name}.` : `Reached ${visited}. Kudla drive complete!`, 4);
+        }
+      }
+      hud.setTour(leg ?? null);
       if (modeSnapshot === 'WALKING') {
         ({ goal, objective } = guideOnFoot());
+      } else if (activeVehicle && leg) {
+        const next = tourGuide(leg, activeVehicle.position);
+        // The route's points can be far apart on a hilly road: stand the marker on the real ground
+        goal = { ...next, y: world.groundHeightAt(next.x, next.z) ?? next.y, color: '#f5cc7c', height: 2.3 };
+        objective = `Kudla drive · ${tourAt + 1} of ${tour.length} · ${leg.name}`;
       } else if (activeVehicle) {
         const home = { car: world.anchors.carSpawn, bike: world.anchors.bikeSpawn, friend: friend.carSpawn }[activeVehicle.id].pos;
         if (!store.hasKey('friend') && !friend.riding) {

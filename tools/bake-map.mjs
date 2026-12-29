@@ -184,6 +184,8 @@ const link = (p, q) => {
 };
 const NEAR_HOME = 4000;
 const roadLines = [];
+const tourRoads = [];
+const beachRings = [];
 
 for (const w of ways.values()) {
   const t = w.tags ?? {};
@@ -192,9 +194,12 @@ for (const w of ways.values()) {
     const width = ROAD_WIDTH[t.highway.replace('_link', '')];
     if (!width || t.area === 'yes') continue;
     if (width >= 5) overview.push({ w: width, p: pts.filter((_, i) => i % 3 === 0 || i === pts.length - 1).flatMap(([x, z]) => [Math.round(x), Math.round(z)]) });
-    if (width >= DRIVE && Math.hypot(...pts[0]) < NEAR_HOME) {
-      roadLines.push(pts);
-      for (let i = 1; i < pts.length; i++) link(pts[i - 1], pts[i]);
+    if (width >= DRIVE && pts.some(([x, z]) => Math.hypot(x, z) < radiusM)) {
+      if (Math.hypot(...pts[0]) < NEAR_HOME) roadLines.push(pts);
+      if (width >= 4) tourRoads.push(pts);
+      for (let i = 1; i < pts.length; i++) {
+        if (Math.hypot(...pts[i]) <= radiusM && Math.hypot(...pts[i - 1]) <= radiusM) link(pts[i - 1], pts[i]);
+      }
     }
     addRoad(width, pts);
     continue;
@@ -208,7 +213,10 @@ for (const w of ways.values()) {
     const tagged = parseFloat(t.height);
     osmHouses.push({ ring, cx, cz, h: tagged > 0 ? tagged : levels > 0 ? levels * 3.2 + 0.6 : 0 });
   } else if (t.natural === 'water' || t.waterway === 'riverbank') addArea('water', ring);
-  else if (t.natural === 'beach' || t.natural === 'sand') addArea('sand', ring);
+  else if (t.natural === 'beach' || t.natural === 'sand') {
+    addArea('sand', ring);
+    if (t.natural === 'beach') beachRings.push(ring);
+  }
   // Woods and grass need no shape of their own: the ground is already green
 }
 for (const el of lakes.values()) {
@@ -218,13 +226,13 @@ for (const el of lakes.values()) {
 
 // ---------- home lane, route to the friend, street spots ----------
 /** Closest point on any drivable road, with the segment it lies on. */
-const nearestRoad = ([x, z]) => {
+const nearestRoad = ([x, z], lines = roadLines, maxDistance = Infinity) => {
   let best = null;
-  for (const line of roadLines) for (let k = 1; k < line.length; k++) {
+  for (const line of lines) for (let k = 1; k < line.length; k++) {
     const [ax, az] = line[k - 1], ex = line[k][0] - ax, ez = line[k][1] - az;
     const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
     const at = [ax + ex * u, az + ez * u], d = Math.hypot(x - at[0], z - at[1]);
-    if (!best || d < best.d) best = { d, at, a: line[k - 1], b: line[k] };
+    if (d <= maxDistance && (!best || d < best.d)) best = { d, at, a: line[k - 1], b: line[k] };
   }
   return best;
 };
@@ -246,7 +254,7 @@ const shortest = (from, to) => {
     if (at === goal) break;
     if (done.has(at)) continue;
     done.add(at);
-    for (const [to2, len] of graph.get(at).next) {
+    for (const [to2, len] of graph.get(at)?.next ?? []) {
       if (d + len < (dist.get(to2) ?? Infinity)) {
         dist.set(to2, d + len);
         back.set(to2, at);
@@ -446,6 +454,60 @@ const firstSpot = (from, side) => [8, 6.5, 5].map((room) => roadside(from, side,
 const shops = firstSpot(9, 10);
 const stops = firstSpot((shops ?? 9) + 12, -10);
 
+/** Road position by driving distance, matching the tea shop and temple placement in mapStreet.ts. */
+const atDistance = (points, distance) => {
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len > 0 && distance <= len) {
+      const t = distance / len;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+    distance -= len;
+  }
+  return points.at(-1);
+};
+
+const snapTourStop = (point) => {
+  if (!point) return null;
+  const near = nearestRoad(point);
+  if (!near) return null;
+  link(near.a, near.at);
+  link(near.b, near.at);
+  return near.at;
+};
+const bakeTour = () => {
+  if (!homeLane || !route?.length) return undefined;
+  const templeStop = snapTourStop(atDistance(even, (stops === null ? 120 : stops * 6) + 3));
+  const teaStop = snapTourStop(atDistance(even, (shops === null ? 60 : shops * 6) + 41.5));
+  if (!templeStop || !teaStop) return undefined;
+  const first = shortest(GATE, templeStop), second = shortest(templeStop, teaStop);
+  if (!first || !second) return undefined;
+  // Look for a connected road near mapped sand, without bringing the vehicle onto the beach.
+  const configured = cfg.tourBeach && toGame(cfg.tourBeach.lat, cfg.tourBeach.lon);
+  const candidates = configured ? [configured] : beachRings.flatMap((ring) =>
+    ring.filter((_, i) => i % Math.max(1, Math.floor(ring.length / 8)) === 0)
+  ).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)).slice(0, 80);
+  const tried = new Set();
+  for (const p of candidates) {
+    const near = nearestRoad(p, tourRoads, 380);
+    if (!near || tried.has(near.a) || Math.hypot(...near.at) > radiusM) continue;
+    tried.add(near.a);
+    link(near.a, near.at);
+    link(near.b, near.at);
+    const third = shortest(teaStop, near.at);
+    const back = third?.length > 1 && shortest(near.at, GATE);
+    if (back) {
+      const names = ['Temple', 'Tea shop', 'Beach', 'Home'];
+      return [first, second, third, back].map((points, index) => ({
+        name: names[index], points: points.flatMap(([x, z]) => [r1(x), r2(heightAt(x, z)), r1(z)]),
+      }));
+    }
+  }
+  return undefined;
+};
+const tour = bakeTour();
+
 // Coconut palms scattered along the route, clear of roads and buildings
 const palms = [];
 let seed = 7;
@@ -524,6 +586,7 @@ for (let i = -n; i < n; i++) {
   }
 }
 const street = {
+  tour,
   lane: homeLane && [...GATE, r1(homeLane.at[0]), r1(homeLane.at[1])],
   route: even.flatMap(([x, z]) => [r1(x), r2(heightAt(x, z)), r1(z)]),
   shops: shops === null ? null : shops * 6,
@@ -550,3 +613,5 @@ console.log(`Baked ${ids.length} tiles: ${count('roads')} road runs, ${count('bu
 console.log(`Planted ${planted} trees.`);
 console.log(`Left out ${dropped} outlines that sit on roads. Joined ${joined} road gaps.`);
 console.log(route ? `Route to the friend: ${even.length * 6} m. Shops: ${shops !== null}. Stops: ${stops !== null}. Palms: ${palms.length}.` : 'No route to a friend (add "friend" to map.local.json).');
+
+console.log(tour ? `Baked the Kudla drive: ${tour.map((leg) => leg.name).join(', ')}.` : 'No connected beach drive in this bake. The existing friend route is still available.');

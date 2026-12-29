@@ -283,6 +283,13 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
   road(southLen, roadWidth, centerX, roadCenterNorthZ, eastWestAsphalt, 0.02);
   road(roadWidth, sideLen, roadCenterEastX, centerZ, northSouthAsphalt, 0.019);
   road(roadWidth, sideLen, roadCenterWestX, centerZ, northSouthAsphalt, 0.019);
+  // The coast turn-off is a short laterite approach to a small gravel pull-off.
+  const gravel = new THREE.MeshStandardMaterial({ color: '#aa8e69', roughness: 1, map: surfaceGrain(3, 2, 38) });
+  road(15, 5.5, -63, -14, gravel, 0.018);
+  road(6.8, 8.8, -69.5, -14, gravel, 0.019);
+  for (const z of [-18.7, -9.3]) {
+    addSimpleBox(group, 5.7, 0.28, 0.25, -69.3, 0.14, z, '#9d654c');
+  }
 
   // Dashed yellow road centerlines
   const stripeMat = new THREE.MeshBasicMaterial({ color: '#d4b371' });

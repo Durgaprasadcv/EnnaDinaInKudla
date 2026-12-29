@@ -41,6 +41,10 @@ game: src/world/map/ ── loads manifest ─────┘── streams tile
    - **Manifest:** the tile list, with a low-detail road layer for the minimap.
 3. **Stream in the game.** Load the 3 × 3 tiles around the player at full detail and the next ring as roads and ground only. Unload tiles that are far away. Merge each tile into a few meshes (one for roads, one for walls, one for roofs) to keep draw calls low.
 
+## Kudla drive
+
+The local bake also writes a drive from home to the temple, tea shop and beach and back home when the stops are connected by drivable roads. The temple and tea stops use the existing street-scene placements. The beach stop is a road approach near mapped sand. To choose a specific beach approach, set an optional `tourBeach` with `lat` and `lon` in the private `map.local.json` and rebake. The public game uses a separate fictional drive with the same stop order.
+
 ## Phases
 
 | Phase | Area | Done when |
