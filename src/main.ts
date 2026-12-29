@@ -3,7 +3,7 @@ import './ui/styles.css';
 import { GameStore } from './core/events';
 import { CONFIG } from './core/config';
 import { GameAudio } from './core/audio';
-import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText } from './core/timeOfDay';
+import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText, realSunOffset } from './core/timeOfDay';
 import { InputManager } from './core/input';
 import type { AABBCollider, InputState, SeatSpec, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
@@ -114,7 +114,9 @@ function bootstrap(map: MapWorld | null): void {
     camera.far = 700;
     camera.updateProjectionMatrix();
     scene.add(sun.target);
+    renderer.shadowMap.autoUpdate = false;
   }
+  let frame = 0;
   let edgeWarned = false;
   scene.add(neighborhood.group);
   scene.add(friend.group);
@@ -122,7 +124,7 @@ function bootstrap(map: MapWorld | null): void {
   const lights = { scene, sun, hemi, renderer };
   glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
-  if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos);
+  if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos, map.manifest.yawDeg);
   const guide = new GuideMarker();
   scene.add(guide.group);
   // Vehicles stay in the courtyard. Filtering keeps the live collider objects (autos move theirs each frame).
@@ -130,11 +132,16 @@ function bootstrap(map: MapWorld | null): void {
     ...world,
     solidColliders: [] as AABBCollider[],
   };
-  /** What is solid at a vehicle's own height. Redone every frame: map tiles come and go, and hills change the height. */
-  const refreshGround = (y: number): void => {
-    groundWorld.solidColliders = world.solidColliders.filter((box) => blocksBody(box, y));
+  /** The world within 45 m: enough for bodies, the camera and sight lines, among thousands of map buildings. */
+  const nearWorld = { ...world };
+  /** Redone every frame: map tiles come and go, and hills change which things are solid at a vehicle's height. */
+  const refreshNear = (x: number, z: number, vehicleY: number): void => {
+    const close = (box: AABBCollider): boolean => box.minX < x + 45 && box.maxX > x - 45 && box.minZ < z + 45 && box.maxZ > z - 45;
+    nearWorld.solidColliders = world.solidColliders.filter(close);
+    nearWorld.cameraBlockers = world.cameraBlockers.filter(close);
+    groundWorld.solidColliders = nearWorld.solidColliders.filter((box) => blocksBody(box, vehicleY)) as AABBCollider[];
   };
-  refreshGround(CONFIG.world.groundY);
+  refreshNear(0, 0, CONFIG.world.groundY);
 
   // Player & Interaction
   const { chairSeat, standSpot } = world.anchors;
@@ -606,12 +613,12 @@ function bootstrap(map: MapWorld | null): void {
         seaNear,
         glow > 0.5
       );
-      house.update(elapsed);
+      house.update(elapsed, mounted ? undefined : player.position);
       if (map) {
         map.update(here.x, here.z);
         // Keep the sharp shadow area around the player; whole metres stop the shadows from shimmering
         sun.target.position.set(Math.round(here.x), Math.round(here.y), Math.round(here.z));
-        sun.position.add(sun.target.position);
+        sun.position.set(...realSunOffset(hours, map.manifest.yawDeg ?? 0)).add(sun.target.position);
         // Soft wall: the ground ends at the map edge, so warn as you get close
         const nearEdge = map.distanceToEdge(here.x, here.z) < 40;
         if (nearEdge && !edgeWarned) store.showNotice('The map ends here. Turn back.');
@@ -630,7 +637,7 @@ function bootstrap(map: MapWorld | null): void {
       player.setHeldKeys(store.heldKeys);
 
       const activeVehicle = mounted;
-      refreshGround(activeVehicle ? activeVehicle.position.y : ride ? ride.position.y : CONFIG.world.groundY);
+      refreshNear(here.x, here.z, activeVehicle ? activeVehicle.position.y : ride ? ride.position.y : CONFIG.world.groundY);
       let prompt: string | null = null;
       let speedKmh = 0;
 
@@ -654,9 +661,9 @@ function bootstrap(map: MapWorld | null): void {
       } else if (modeSnapshot === 'WALKING') {
         updateRide(dt, false);
         const vehicleColliders = allVehicles.map((v) => v.getCollider());
-        player.updateWalking(dt, inputState, world, vehicleColliders, camera);
+        player.updateWalking(dt, inputState, nearWorld, vehicleColliders, camera);
 
-        const target = interaction.update(player.position, camera, !player.isTransitioning(), world.cameraBlockers);
+        const target = interaction.update(player.position, camera, !player.isTransitioning(), nearWorld.cameraBlockers);
         if (target) {
           prompt = target.getPrompt();
           if (chat.enabled && target.chatName) prompt += '  •  Enter — Chat';
@@ -680,7 +687,7 @@ function bootstrap(map: MapWorld | null): void {
           camera,
           store.cameraView,
           world.groundHeightAt,
-          world.cameraBlockers
+          nearWorld.cameraBlockers
         );
         for (const v of allVehicles) {
           if (v !== activeVehicle) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
@@ -780,6 +787,7 @@ function bootstrap(map: MapWorld | null): void {
       hasStarted
     );
 
+    if (map) renderer.shadowMap.needsUpdate = frame++ % 3 === 0; // thousands of buildings: redraw their shadows less often
     renderer.render(scene, camera);
   };
 

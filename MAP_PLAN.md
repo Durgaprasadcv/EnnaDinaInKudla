@@ -2,7 +2,7 @@
 
 Status: **P1 is playable on the owner's PC** with the full 10 km baked. The home plot, street life and friend sit on the real roads, with a guided route between home and the friend.
 
-Setup: put `lat`, `lon`, `radiusKm` and optionally `friend: { lat, lon }` in `map.local.json`, then `npm run map:fetch` and `npm run map:bake`. Fetching uses a fixed world grid of about 2.7 km blocks, so the map servers never see the centre point. `npm run dev` picks the map up; public builds never include it and use the practice loop.
+Setup: put `lat`, `lon`, `radiusKm` and optionally `friend: { lat, lon }` in `map.local.json`, then `npm run map:fetch`, `npm run map:buildings` and `npm run map:bake`. Buildings come from OpenStreetMap plus VIDA's combined Google, Microsoft and OSM outlines (ODbL); storeys are guesses from size where no height is tagged. Road stubs that point at another road within 150 m are joined. `friend.view: { lat, lon, heading }` places the friend's modelled house. Fetching uses a fixed world grid of about 2.7 km blocks, so the map servers never see the centre point. `npm run dev` picks the map up; public builds never include it and use the practice loop.
 
 ## Owner decisions (29 Dec 2026)
 

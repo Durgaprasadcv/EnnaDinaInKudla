@@ -109,10 +109,26 @@ function createNeighborHouse(
   roof.receiveShadow = true;
   g.add(roof);
 
-  // Door & windows accent
-  addSimpleBox(g, 1.3, 2.0, 0.08, 0, 1.0, d / 2 + 0.02, '#69432a', { castShadow: false });
-  addSimpleBox(g, 1.1, 1.0, 0.08, -w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false }).name = 'window';
-  addSimpleBox(g, 1.1, 1.0, 0.08, w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false }).name = 'window';
+  // Eaves, recessed-looking joinery and rain ledges add depth to the painted front.
+  addSimpleBox(g, w + 0.72, 0.13, d + 0.72, 0, h + 0.03, 0, '#68473b');
+  const face = d / 2;
+  const trim = '#725046';
+  addSimpleBox(g, 1.47, 2.13, 0.09, 0, 1.065, face + 0.035, trim);
+  addSimpleBox(g, 1.26, 1.98, 0.09, 0, 1.015, face + 0.075, '#795238');
+  for (const y of [0.55, 1.42]) {
+    addSimpleBox(g, 0.89, 0.62, 0.021, 0, y, face + 0.13, '#896347', {castShadow: false});
+  }
+  addSimpleBox(g, 0.065, 0.045, 0.045, 0.47, 0.99, face + 0.14, '#c4a67e');
+  addSimpleBox(g, 1.64, 0.1, 0.36, 0, 0.05, face + 0.22, '#ad9c88');
+
+  for (const x of [-w * 0.28, w * 0.28]) {
+    addSimpleBox(g, 1.24, 1.13, 0.08, x, 1.62, face + 0.03, trim);
+    addSimpleBox(g, 1.06, 0.95, 0.08, x, 1.62, face + 0.062, '#7296a3', {roughness: 0.33}).name = 'window';
+    addSimpleBox(g, 0.044, 0.96, 0.036, x, 1.62, face + 0.112, trim);
+    addSimpleBox(g, 1.07, 0.044, 0.036, x, 1.62, face + 0.112, trim);
+    addSimpleBox(g, 1.33, 0.085, 0.18, x, 1.03, face + 0.074, '#c9baa2');
+    addSimpleBox(g, 1.39, 0.08, 0.24, x, 2.27, face + 0.09, roofColor);
+  }
 
   return g;
 }

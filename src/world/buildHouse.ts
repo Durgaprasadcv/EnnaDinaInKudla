@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AABBCollider, HouseLayoutSpec, IndoorRect } from '../core/types';
+import type { AABBCollider, HouseLayoutSpec, IndoorRect, Vec3 } from '../core/types';
 import { buildKitchen, type Kitchen } from './kitchen';
 import { keepMoving, mergeStatic } from './mergeStatic';
 
@@ -8,7 +8,7 @@ export interface HouseBuildResult {
   colliders: AABBCollider[];
   cameraBlockers: AABBCollider[];
   indoorRects: IndoorRect[];
-  update: (time: number) => void;
+  update: (time: number, visitor?: Vec3) => void;
   setTvOn: (on: boolean) => void;
   /** Tilts the swing about its ropes' top. Positive moves the seat the way it faces. */
   setSwingAngle: (rad: number) => void;
@@ -201,12 +201,41 @@ function glassMaterial(): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({ color: '#9ad1f5', transparent: true, opacity: 0.3, roughness: 0.1, metalness: 0.1 });
 }
 
+interface HouseDoor {
+  x: number;
+  z: number;
+  setOpen: (amount: number) => void;
+  amount: number;
+}
+
+function buildRoomDoor(
+  group: THREE.Group, doors: HouseDoor[], x: number, y: number, z: number,
+  width: number, height: number, yaw: number
+): void {
+  const frame = new THREE.Group();
+  frame.position.set(x, y, z);
+  frame.rotation.y = yaw;
+  const hinge = keepMoving(new THREE.Group());
+  hinge.position.z = -width / 2;
+  frame.add(hinge);
+  group.add(frame);
+  addBox(hinge, 0.055, height, width - 0.025, 0, height / 2, width / 2, '#72452d');
+  for (const side of [-1, 1]) {
+    for (const panelY of [height * 0.29, height * 0.71]) {
+      addBox(hinge, 0.018, height * 0.31, width * 0.70, side * 0.031, panelY, width / 2, '#82543a');
+    }
+    addBox(hinge, 0.055, 0.034, 0.11, side * 0.052, 1.0, width - 0.14, '#c4a16b');
+  }
+  doors.push({ x, z, amount: 0, setOpen: (amount) => { hinge.rotation.y = amount * Math.PI * 0.56; } });
+}
+
 function buildWallWithOpenings(
   group: THREE.Group,
   colliders: AABBCollider[],
   lintels: AABBCollider[],
   wall: HouseLayoutSpec['walls'][number],
-  floorY: number
+  floorY: number,
+  doors: HouseDoor[]
 ): void {
   const [sx, sz] = wall.start;
   const [ex, ez] = wall.end;
@@ -265,6 +294,10 @@ function buildWallWithOpenings(
       addPiece(from - 0.04, from + 0.04, 0, top, t, frameMat);
       addPiece(to - 0.04, to + 0.04, 0, top, t, frameMat);
       addPiece(from - 0.08, to + 0.08, top - 0.04, top + 0.05, t, frameMat);
+      if (wall.id === 'desk_bedroom_south' || wall.id === 'terrace_bedroom_north') {
+        buildRoomDoor(group, doors, sx + ux * op.offset, floorY + 0.03, sz + uz * op.offset,
+          to - from - 0.075, top - 0.06, yaw);
+      }
     }
     cursor = to;
   });
@@ -507,7 +540,8 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   const indoorRects: IndoorRect[] = layout.rooms.map((r) => ({
     minX: r.min[0], maxX: r.max[0], minZ: r.min[1], maxZ: r.max[1], floorY, ceilingY: topY - 0.15,
   }));
-  for (const wall of layout.walls) buildWallWithOpenings(group, colliders, cameraBlockers, wall, floorY);
+  const doors: HouseDoor[] = [];
+  for (const wall of layout.walls) buildWallWithOpenings(group, colliders, cameraBlockers, wall, floorY, doors);
   cameraBlockers.push(...colliders);
 
   // --- Masses, rails and slabs ---
@@ -549,6 +583,9 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   for (const [x, y, z] of [[-5.3, 1.6, -2.96], [-5.3, 4.7, -2.98], [5.6, 1.65, 6.03]]) {
     addBox(group, 1.2, 1.1, 0.06, x, y, z, '#6b2a2a');
     addBox(group, 1.04, 0.94, 0.08, x, y, z, '#8ac6ea').name = 'window';
+    addBox(group, 0.055, 0.95, 0.045, x, y, z + 0.065, '#5b3932');
+    addBox(group, 1.06, 0.05, 0.045, x, y, z + 0.065, '#5b3932');
+    addBox(group, 1.28, 0.07, 0.18, x, y - 0.56, z + 0.06, '#bdb6a5');
   }
 
   // Ceiling, sheet roof on short posts, water tanks
@@ -582,13 +619,28 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
     addBox(group, 0.08, canopyY - floorY, 0.08, x, (floorY + canopyY) / 2, z, BLACK);
     colliders.push({ id: `terrace_post_${x}_${z}`, minX: x - 0.05, maxX: x + 0.05, minZ: z - 0.05, maxZ: z + 0.05, minY: floorY, maxY: canopyY });
   }
-  for (const x of [3.05, 5.75]) { // slid clear of the opening
-    addBox(group, 0.9, 2.25, 0.03, x, floorY + 1.13, -2.84, '#d5d6d3');
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.1, 0.05), glassMaterial());
-    pane.position.set(x, floorY + 1.13, -2.83);
-    pane.name = 'window';
-    group.add(pane);
-  }
+  // Two framed glass leaves slide away from the middle of the existing opening.
+  const sliders = [-1, 1].map((side) => {
+    const panel = keepMoving(new THREE.Group());
+    const closedX = 4.4 + side * 0.47;
+    panel.position.set(closedX, floorY, -2.84);
+    group.add(panel);
+    const finish = '#d5d6d3';
+    for (const x of [-0.46, 0.46]) addBox(panel, 0.045, 2.22, 0.07, x, 1.13, 0, finish);
+    for (const y of [0.04, 1.05, 2.22]) addBox(panel, 0.92, 0.05, 0.07, 0, y, 0, finish);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.87, 2.12, 0.027), glassMaterial());
+    pane.position.y = 1.13;
+    panel.add(pane);
+    addBox(panel, 0.028, 0.18, 0.04, -side * 0.34, 1.15, 0.056, BLACK);
+    return { panel, closedX, side };
+  });
+  for (const y of [0.025, 2.26]) addBox(group, 3.8, 0.043, 0.075, 4.4, floorY + y, -2.84, '#777d7b');
+  doors.push({
+    x: 4.4, z: -2.84, amount: 0,
+    setOpen: (amount) => {
+      for (const { panel, closedX, side } of sliders) panel.position.x = closedX + side * 0.94 * amount;
+    },
+  });
   for (let i = 0; i < 6; i++) addBox(group, 0.03, 1.9, 0.03, -1.15 + i * 0.2, floorY + 1, -2.9, BLACK); // gate leaf folded to the wall
   for (const y of [0.08, 1.95]) addBox(group, 1.05, 0.04, 0.04, -0.65, floorY + y, -2.9, BLACK);
 
@@ -645,19 +697,29 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   for (const [x, z, intensity, range] of [[4.6, -10, 3.5, 8], [5, -7.7, 2, 5], [4.6, -5, 2.5, 8], [10.1, -8.6, 9, 12], [1, -1, 2.5, 10]]) {
     const light = new THREE.PointLight('#fff1d6', intensity, range);
     light.position.set(x, topY - 0.35, z);
+    addBox(group, 0.36, 0.065, 0.24, x, topY - 0.07, z, '#fcf4de', { castShadow: false });
     group.add(light);
   }
 
   const swing = group.getObjectByName('swing_pivot');
   const kitchen = buildKitchen(group, floorY);
   mergeStatic(group);
+  let previousTime = 0;
 
   return {
     group,
     colliders,
     cameraBlockers,
     indoorRects,
-    update: (time: number) => {
+    update: (time: number, visitor?: Vec3) => {
+      const dt = Math.max(0, Math.min(0.05, time - previousTime));
+      previousTime = time;
+      for (const door of doors) {
+        const nearby = visitor !== undefined && Math.abs(visitor.y - floorY) < 0.85 &&
+          Math.hypot(visitor.x - door.x, visitor.z - door.z) < (door.amount > 0.5 ? 2.65 : 2.25);
+        door.amount = THREE.MathUtils.damp(door.amount, nearby ? 1 : 0, nearby ? 14 : 7, dt);
+        door.setOpen(door.amount);
+      }
       fan.rotation.y = time * 2.1;
       tv.update(time);
       kitchen.update(time);
