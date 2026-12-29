@@ -11,3 +11,6 @@ reference/
 map.local.json
 public/map-local/
 map.fake.json
+
+# Local settings, such as the chat backend address
+.env*.local

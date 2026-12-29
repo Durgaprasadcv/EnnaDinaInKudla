@@ -35,6 +35,7 @@ export function buildPeople(group: THREE.Group, colliders: AABBCollider[]): Peop
         kind: 'person',
         position,
         radius: 2.8,
+        chatName: name,
         getPrompt: () => prompt(next),
         interact: () => {
           const [tulu, english] = lines[next];

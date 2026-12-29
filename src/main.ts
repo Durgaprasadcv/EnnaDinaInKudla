@@ -20,6 +20,7 @@ import { FriendCarController } from './vehicles/friendCarController';
 import { FRIEND_CAR_SPAWN } from './world/friend';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
+import { ChatBox } from './ui/chatBox';
 import { GuideMarker, type GuideGoal } from './ui/guideMarker';
 
 declare global {
@@ -85,6 +86,7 @@ function bootstrap(map: MapWorld | null): void {
 
   const pauseGame = (): void => {
     store.setPaused(true);
+    chat.close();
     audio.pause();
     input.clearAll();
     input.exitPointerLock();
@@ -163,6 +165,7 @@ function bootstrap(map: MapWorld | null): void {
     id: 'friend',
     kind: 'friend',
     position: friend.position,
+    chatName: 'Friend',
     radius: 3,
     getPrompt: () => (store.hasKey('friend') ? 'E — Give the XEV 9S keys back' : 'E — Ask to borrow the XEV 9S'),
     interact: () => {
@@ -307,6 +310,20 @@ function bootstrap(map: MapWorld | null): void {
     });
   }
 
+  // Enter opens a text box with whoever you are facing
+  const chat = new ChatBox(document.body, (open) => {
+    input.clearAll();
+    input.typing = open;
+    if (open) input.exitPointerLock();
+    else if (!store.paused) input.requestPointerLock();
+  });
+  window.addEventListener('keydown', (event) => {
+    const who = interaction.getCurrentTarget()?.chatName;
+    if (event.code !== 'Enter' || !who || store.paused || store.mode !== 'WALKING') return;
+    event.preventDefault();
+    chat.open(who);
+  });
+
   // Dev-only automated QA handle (stripped in production builds)
   if (import.meta.env.DEV) {
     window.__game = { store, player, car, bike, friendCar, keysManager, interaction };
@@ -394,6 +411,7 @@ function bootstrap(map: MapWorld | null): void {
   };
 
   const resetAll = (): void => {
+    chat.close();
     input.exitPointerLock();
     input.clearAll();
     for (const v of allVehicles) v.reset();
@@ -528,6 +546,7 @@ function bootstrap(map: MapWorld | null): void {
         const target = interaction.update(player.position, camera, !player.isTransitioning(), world.cameraBlockers);
         if (target) {
           prompt = target.getPrompt();
+          if (chat.enabled && target.chatName) prompt += '  •  Enter — Chat';
           if (inputState.interactPressed && !player.isTransitioning()) {
             interaction.tryInteract();
           }

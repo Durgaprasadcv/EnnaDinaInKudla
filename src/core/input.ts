@@ -16,6 +16,8 @@ export class InputManager {
   private lastPointerY = 0;
   private canvas: HTMLCanvasElement;
   private pointerLocked = false;
+  /** While typing to someone, letting go of the mouse is not a pause. */
+  typing = false;
   private callbacks: InputCallbacks;
 
   constructor(canvas: HTMLCanvasElement, callbacks: InputCallbacks = {}) {
@@ -209,7 +211,7 @@ export class InputManager {
     const wasLocked = this.pointerLocked;
     this.pointerLocked = document.pointerLockElement === this.canvas;
     // Only pause on loss of a pointer lock that was actually granted.
-    if (wasLocked && !this.pointerLocked) {
+    if (wasLocked && !this.pointerLocked && !this.typing) {
       this.clearAll();
       this.callbacks.onPointerLockLost?.();
     }
