@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { buildAvatar, MY_LOOK, poseAvatar, type AvatarRig } from '../core/avatar';
 import type { AABBCollider, Vec3 } from '../core/types';
 import type { Path } from './path';
-import { GREETINGS, type People } from './people';
+import type { People } from './people';
 import type { Obstacle } from './streetLife';
+import { GREETINGS } from './talk';
 
 interface Walker {
   rig: AvatarRig;
@@ -45,11 +46,10 @@ export function buildWalkers(
     colliders.push(col); // solid, but never in the camera's way
     return { rig, col, head: { x: 0, y: 1.2, z: 0 }, side: 0, phase: 0, talkUntil: 0, dist: (within / outfits.length) * i, speed: (1.1 + (i % 3) * 0.25) * (i % 2 ? -1 : 1) };
   });
-  let now = 0;
   walkers.forEach((w, i) => {
     // Everyone starts with a different greeting, and stops to chat
     const lines = GREETINGS.map((_, k) => GREETINGS[(i + k) % GREETINGS.length]);
-    people.addTalker(`walker_${i}`, 'Neighbour', w.head, lines, () => 'E — Say hello', () => { w.talkUntil = now + 4; });
+    people.addTalker(`walker_${i}`, 'Neighbour', w.head, lines, undefined, () => { w.talkUntil = Infinity; });
   });
 
   const updateWalker = (w: Walker, time: number, dt: number, obstacles: readonly Obstacle[]): void => {
@@ -57,6 +57,8 @@ export function buildWalkers(
     const yaw = w.speed < 0 ? pathYaw + Math.PI : pathYaw;
     if (time < w.talkUntil) {
       const you = obstacles.find((o) => o.clear === undefined);
+      // Stays while you are close, then strolls on
+      if (w.talkUntil === Infinity && (!you || Math.hypot(w.head.x - you.x, w.head.z - you.z) > 4 || !people.talking())) w.talkUntil = time + 2;
       if (you) w.rig.root.rotation.y = Math.atan2(w.head.x - you.x, w.head.z - you.z);
       poseAvatar(w.rig, 'stand', w.phase, time, dt);
       return;
@@ -92,7 +94,6 @@ export function buildWalkers(
   };
 
   return (time, dt, obstacles) => {
-    now = time;
     for (const w of walkers) updateWalker(w, time, dt, obstacles);
   };
 }

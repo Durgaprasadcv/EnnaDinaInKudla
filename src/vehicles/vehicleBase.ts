@@ -204,7 +204,7 @@ export abstract class VehicleBase {
    * in or out (swingDoor); rear doors open and close by hand. `length` is the door's length from the hinge.
    */
   protected addDoor(pivot: THREE.Group, side: 1 | -1, rear = false, length = 0.9): void {
-    const door = { pivot, side, rear, open: 0, hold: 0, local: [pivot.position.x + side * 0.55, pivot.position.z + length / 2] as [number, number] };
+    const door = { pivot, side, rear, open: 0, hold: 0, local: [pivot.position.x + side * 0.55, pivot.position.z + (rear ? length : length / 2)] as [number, number] };
     this.doors.push(door);
     if (rear) {
       const spot = { x: 0, y: 0, z: 0 };

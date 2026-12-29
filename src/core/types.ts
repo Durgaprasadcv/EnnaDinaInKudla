@@ -64,7 +64,7 @@ export interface Interactable {
   kind: string; // V1: 'chair' | 'key_car' | 'key_bike' | 'vehicle_car' | 'vehicle_bike'. Open so M4 (friend's house/car) needs no contract change.
   position: Vec3;
   radius: number;
-  chatName?: string; // set for people you can type to
+  chat?: () => void; // Enter talks to them, when E does something else
   getPrompt: () => string;
   interact: () => void;
 }

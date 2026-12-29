@@ -367,13 +367,14 @@ export class MapWorld {
       const top = b.y + b.h, foot = b.y - 0.5;
       const cx = ring.reduce((s3, p) => s3 + p.x, 0) / ring.length, cz = ring.reduce((s3, p) => s3 + p.y, 0) / ring.length;
 
-      let longest = 0, front = 0;
+      let longest = 0, front = 0, doorAt = 0.5;
+      ring.forEach((p, k) => { const len = p.distanceTo(ring[(k + 1) % ring.length]); if (len > longest) [longest, front] = [len, k]; });
       ring.forEach((p, k) => {
         const q = ring[(k + 1) % ring.length], len = p.distanceTo(q) || 1;
         const nx = (q.y - p.y) / len, nz = -(q.x - p.x) / len;
-        if (len > longest) [longest, front] = [len, k];
         // Whole windows only, lined up under the roof; short walls and sheds stay plain
-        const bays = len < 2 || area < 22 ? 0 : Math.max(1, Math.round(len / 3.4));
+        const bays = len < 2 || area < 22 ? 0 : Math.max(k === front ? 2 : 1, Math.round(len / 3.4));
+        if (k === front && bays) doorAt = Math.floor(bays / 2) / bays; // between two windows
         const u0 = Math.floor(luck(seed, k) * BAYS) / BAYS, u1 = u0 + bays / BAYS;
         // Whole storeys carry windows; what is left below them, down into the slope, stays plain
         const ground = Math.max(this.surface(d, p.x, p.y), this.surface(d, q.x, q.y), this.surface(d, (p.x + q.x) / 2, (p.y + q.y) / 2));
@@ -409,11 +410,11 @@ export class MapWorld {
         }
       }
 
-      // Front door in the middle of the longest wall, standing on the ground there
+      // Front door near the middle of the longest wall, standing on the ground there
       if (area >= 22) {
         const p = ring[front], q = ring[(front + 1) % ring.length], len = longest || 1;
         const nx = (q.y - p.y) / len, nz = -(q.x - p.x) / len, tx = (q.x - p.x) / len, tz = (q.y - p.y) / len;
-        const mx = (p.x + q.x) / 2, mz = (p.y + q.y) / 2, y = Math.max(b.y, this.surface(d, mx + nx * 0.6, mz + nz * 0.6));
+        const mx = p.x + (q.x - p.x) * doorAt, mz = p.y + (q.y - p.y) * doorAt, y = Math.max(b.y, this.surface(d, mx + nx * 0.6, mz + nz * 0.6));
         const board = (half: number, low: number, high: number, off: number, c: THREE.Color): void => {
           const [x, z] = [mx + nx * off, mz + nz * off];
           quad([x - tx * half, low, z - tz * half], [x - tx * half, high, z - tz * half], [x + tx * half, high, z + tz * half], [x + tx * half, low, z + tz * half], c);

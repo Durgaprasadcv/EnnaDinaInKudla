@@ -74,7 +74,7 @@ export function buildMapStreet(map: MapWorld): NeighborhoodBuildResult {
   if (lane) buildLane(group, colliders, map, lane);
   const none: NeighborhoodBuildResult = {
     group, colliders, cameraBlockers: colliders.map((c) => ({ ...c })), rickshaws: [], update: () => {},
-    people: { interactables: [], notify: () => {}, addTalker: () => {}, update: () => {} },
+    people: { interactables: [], talk: () => {}, talking: () => false, addTalker: () => {}, update: () => {} },
   };
   if (route.length < 60) {
     mergeStatic(group);

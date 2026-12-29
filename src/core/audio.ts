@@ -1,6 +1,11 @@
 import type { VehicleId } from './types';
+import { kannada } from '../world/talk';
+
+export type Voice = 'man' | 'woman' | 'old man';
+const FEMALE = /heera|sapna|soumya|kavya|neerja|female/i;
+
 /**
- * All sound is synthesised with Web Audio, so there are no audio files to ship.
+ * All sound is synthesised with Web Audio, so there are no audio files to ship. Speech uses the device's own voices.
  * Browsers only allow audio after a user gesture: call start() from the click-to-play handler.
  */
 export class GameAudio {
@@ -15,6 +20,7 @@ export class GameAudio {
 
   start(): void {
     if (this.ctx) { void this.ctx.resume(); return; }
+    window.speechSynthesis?.speak(new SpeechSynthesisUtterance('')); // iPhones only speak later if the first call comes from a tap
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return; // no Web Audio: play silently
     const ctx = new Ctor();
@@ -59,13 +65,41 @@ export class GameAudio {
   }
 
   pause(): void {
+    this.hush();
     void this.ctx?.suspend();
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.muted) this.hush();
     if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.6, this.ctx.currentTime, 0.05);
     return this.muted;
+  }
+
+  /**
+   * Speak a line after anything still being said. No device has a Tulu voice, so a Kannada one is the closest;
+   * failing that, an Indian English voice reads the English letters.
+   */
+  say(text: string, who: Voice = 'man'): void {
+    const speech = window.speechSynthesis;
+    if (!speech || this.muted) return;
+    const speaks = (lang: string): SpeechSynthesisVoice[] => speech.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang));
+    const script = kannada(text);
+    const local = script ? speaks('kn') : [];
+    const voices = local.length ? local : [...speaks('en-in'), ...speaks('hi')];
+    const woman = who === 'woman';
+    const voice = voices.find((v) => FEMALE.test(v.name) === woman) ?? voices[0];
+    const line = new SpeechSynthesisUtterance(local.length ? script! : text);
+    if (voice) line.voice = voice;
+    line.lang = voice?.lang ?? 'en-IN';
+    const natural = !voice || FEMALE.test(voice.name) === woman; // otherwise bend the only voice there is
+    line.pitch = who === 'old man' ? 0.7 : natural ? 1 : woman ? 1.4 : 0.75;
+    line.rate = who === 'old man' ? 0.8 : 0.9;
+    speech.speak(line);
+  }
+
+  hush(): void {
+    window.speechSynthesis?.cancel();
   }
 
   /**

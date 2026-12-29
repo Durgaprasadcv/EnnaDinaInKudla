@@ -22,6 +22,7 @@ import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
 import { ChatBox } from './ui/chatBox';
 import { TouchControls } from './ui/touchControls';
+import { GREETINGS, repliesTo } from './world/talk';
 import { touchWords } from './ui/touchWords';
 import { GuideMarker, type GuideGoal } from './ui/guideMarker';
 
@@ -185,16 +186,19 @@ function bootstrap(map: MapWorld | null): void {
   };
 
   // The friend hands over the car keys, and takes them back
+  const FRIEND_SAYS = [GREETINGS[0], GREETINGS[1], GREETINGS[2]];
+  let friendSaid = 0;
   interaction.register({
     id: 'friend',
     kind: 'friend',
     position: friend.position,
-    chatName: 'Friend',
+    chat: () => chat.open('Friend', FRIEND_SAYS[friendSaid++ % FRIEND_SAYS.length], repliesTo(FRIEND_SAYS[(friendSaid - 1) % FRIEND_SAYS.length])),
     radius: 3,
     getPrompt: () => (store.hasKey('friend') ? 'E — Give the XEV 9S keys back' : 'E — Ask to borrow the XEV 9S'),
     interact: () => {
       const had = store.hasKey('friend');
       store.setHeldKeys(had ? store.heldKeys.filter((k) => k !== 'friend') : [...store.heldKeys, 'friend']);
+      audio.say(had ? 'Solmelu!' : 'Bale, poyi!');
       store.showNotice(had ? 'Friend: “Solmelu!” — Thank you!' : 'Friend: “Bale, poyi!” — Come, let\'s go! Here are the keys. Stop beside me and press G to take me along', 5);
     },
   });
@@ -306,6 +310,7 @@ function bootstrap(map: MapWorld | null): void {
         player.beginSitDown({ seat, stand: seat, eyeHeight: BACK_SEAT.eyeHeight, pitch: 0 }, world, camera, () => {
           store.setMode('RESTING');
           auto.hold = false;
+          audio.say('Bale, kullule!');
           store.showNotice('Driver: “Bale, kullule!” — Come, sit! Press E when you want to get off', 5);
         });
       },
@@ -335,6 +340,7 @@ function bootstrap(map: MapWorld | null): void {
     player.beginStandUp(world, () => {
       store.setMode('WALKING');
       endRide();
+      audio.say('Solmelu!');
       store.showNotice('Driver: “Solmelu!” — Thank you!', 3);
     });
   };
@@ -342,7 +348,8 @@ function bootstrap(map: MapWorld | null): void {
   for (const item of house.kitchen.interactables) interaction.register(item);
   house.kitchen.notify = (message) => store.showNotice(message);
   for (const item of neighborhood.people.interactables) interaction.register(item);
-  neighborhood.people.notify = (message) => store.showNotice(message, 5);
+  neighborhood.people.talk = (name, opening, replies) => chat.open(name, opening, replies);
+  neighborhood.people.talking = () => chat.isOpen;
 
   /** Swing motion and sleeping through to morning. */
   const updateRest = (dt: number, forward: number): void => {
@@ -426,18 +433,19 @@ function bootstrap(map: MapWorld | null): void {
     });
   }
 
-  // Enter opens a text box with whoever you are facing
+  // E starts a conversation; Enter does with the friend, whose E is about the car keys
   const chat = new ChatBox(document.body, (open) => {
     input.clearAll();
     input.typing = open;
     if (open) input.exitPointerLock();
     else if (!store.paused) input.requestPointerLock();
-  });
+    if (!open) audio.hush();
+  }, (text, who) => audio.say(text, who));
   window.addEventListener('keydown', (event) => {
-    const who = interaction.getCurrentTarget()?.chatName;
-    if (event.code !== 'Enter' || !who || store.paused || store.mode !== 'WALKING') return;
+    const talk = interaction.getCurrentTarget()?.chat;
+    if (event.code !== 'Enter' || !talk || chat.isOpen || store.paused || store.mode !== 'WALKING') return;
     event.preventDefault();
-    chat.open(who);
+    talk();
   });
 
   // Dev-only automated QA handle (stripped in production builds)
@@ -696,7 +704,7 @@ function bootstrap(map: MapWorld | null): void {
         const target = interaction.update(player.position, camera, !player.isTransitioning(), nearWorld.cameraBlockers);
         if (target) {
           prompt = target.getPrompt();
-          if (chat.enabled && target.chatName) prompt += '  •  Enter — Chat';
+          if (target.chat) prompt += '  •  Enter — Chat';
           if (inputState.interactPressed && !player.isTransitioning()) {
             interaction.tryInteract();
           }
@@ -734,6 +742,7 @@ function bootstrap(map: MapWorld | null): void {
               activeVehicle.swingDoor(spot.x, spot.z);
               friend.getOut(spot.x, spot.y, spot.z);
               friendRide = null;
+              audio.say('Solmelu!');
               store.showNotice('Friend: “Solmelu!” — Thanks for the ride!', 4);
             } else {
               store.showNotice('No room for your friend to get out here');
@@ -743,6 +752,7 @@ function bootstrap(map: MapWorld | null): void {
             // The friend gets in at the passenger (left) door
             activeVehicle.swingDoor(activeVehicle.position.x - Math.cos(activeVehicle.yaw) * 2, activeVehicle.position.z + Math.sin(activeVehicle.yaw) * 2);
             friend.getIn(activeVehicle.bodyTilt, PASSENGER_SEAT[friendRide]);
+            audio.say('Bale, poyi!');
             store.showNotice('Friend: “Bale, poyi!” — Come, let\'s go!', 4);
           }
           if (inputState.exitPressed) {

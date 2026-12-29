@@ -473,10 +473,10 @@ const treeFits = (x, z) => {
   if (!inside(x, z) || (Math.abs(x) < 19 && z > -20 && z < 16) || (Math.abs(x + 4.8) < 5.5 && z > 0 && z < 66)) return false;
   if (friendHouse && Math.hypot(x - friendHouse.x, z - friendHouse.z) < 15) return false;
   if (busySpots.some(([a, b]) => Math.hypot(a - x, b - z) < 17)) return false;
-  for (const [px, pz, width] of roadPoints.near(x, z, 9)) if (Math.hypot(px - x, pz - z) < width / 2 + 2.4) return false;
+  for (const [px, pz, width] of roadPoints.near(x, z, 11)) if (Math.hypot(px - x, pz - z) < width / 2 + 3.9) return false; // the crown too, not only the trunk
   const around = new Set();
   for (const [hx, hz, house] of houses.near(x, z, 16)) {
-    if (Math.hypot(hx - x, hz - z) < 2.4) return false;
+    if (Math.hypot(hx - x, hz - z) < 3.2) return false;
     around.add(house);
   }
   for (const house of around) if (holds(house.ring, x, z)) return false;
@@ -490,7 +490,7 @@ const treesFor = (i, j) => {
     let x = (i + pick01(i * 53 + k, j * 91 + 1)) * TILE, z = (j + pick01(i * 53 + k, j * 91 + 2)) * TILE;
     const along = roadsIn.get(`${i}_${j}`) ?? [];
     if (k % 3 && along.length) { // beside a road, set back 4 to 26 m
-      const [px, pz] = along[Math.floor(pick01(k, i * 17 + j) * along.length)], turn = pick01(j * 29 + k, i) * Math.PI * 2, back = 4 + pick01(k * 7, i + j * 3) ** 1.5 * 22;
+      const [px, pz] = along[Math.floor(pick01(k, i * 17 + j) * along.length)], turn = pick01(j * 29 + k, i) * Math.PI * 2, back = 5.5 + pick01(k * 7, i + j * 3) ** 1.5 * 22;
       x = px + Math.cos(turn) * back;
       z = pz + Math.sin(turn) * back;
     } else if (k % 2 && list.length) { // or in a grove with the previous one

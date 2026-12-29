@@ -13,7 +13,8 @@
     "map:buildings": "node tools/fetch-buildings.mjs",
     "map:bake": "node tools/bake-map.mjs",
     "map:fake": "node tools/fake-map.mjs",
-    "check:bake": "node tests/bake.check.mjs"
+    "check:bake": "node tests/bake.check.mjs",
+    "check:talk": "esbuild tests/talk.check.ts --bundle --platform=node --outfile=node_modules/.cache/talk.check.cjs --log-level=error && node node_modules/.cache/talk.check.cjs"
   },
   "dependencies": {
     "three": "^0.170.0"

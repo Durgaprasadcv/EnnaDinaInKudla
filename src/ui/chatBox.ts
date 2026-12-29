@@ -1,37 +1,50 @@
+import type { Voice } from '../core/audio';
+import { GOODBYE, type Line, type Reply } from '../world/talk';
 import './chatBox.css';
+
+const CHOICES = 3; // shown at once, besides goodbye
 
 const FALLBACK = ['“Gottuji” — I don\'t know that one. Ask me later!', '“Encha ullar?” — How are you? My mind is on tea just now.'];
 
+const voiceOf = (name: string): Voice => (/ajja/i.test(name) ? 'old man' : /akka/i.test(name) ? 'woman' : 'man');
+
 /**
- * Type to whoever you are talking to; the backend (server/chat) answers in character.
- * Without VITE_CHAT_URL there is no backend, and the game keeps to its built-in lines.
+ * A conversation: pick something to say and they answer, both in Tulu and out loud. With a backend (server/chat, set by
+ * VITE_CHAT_URL) you can also type anything and it answers in character; without one there is no text field.
  */
 export class ChatBox {
-  readonly enabled: boolean;
+  private readonly enabled: boolean;
   private readonly url = (import.meta.env.VITE_CHAT_URL as string | undefined)?.trim() ?? '';
   private readonly panel = document.createElement('form');
+  private readonly choicesEl: HTMLElement;
   private readonly nameEl: HTMLElement;
   private readonly logEl: HTMLElement;
   private readonly input: HTMLInputElement;
   private readonly sendBtn: HTMLButtonElement;
   private who = '';
+  private replies: Reply[] = [];
+  private timer = 0;
   private readonly history = new Map<string, Array<{ me: string; them: string }>>();
   private misses = 0;
 
-  constructor(root: HTMLElement, private readonly onOpenChange: (open: boolean) => void) {
+  constructor(root: HTMLElement, private readonly onOpenChange: (open: boolean) => void, private readonly speak: (text: string, who: Voice) => void) {
     this.enabled = this.url !== '';
     this.panel.className = 'chat-box';
     this.panel.hidden = true;
+    this.panel.tabIndex = -1;
     this.panel.innerHTML = `
       <div class="chat-head"><b></b><button type="button" aria-label="Close chat">×</button></div>
       <div class="chat-log" role="log" aria-live="polite"></div>
+      <div class="chat-choices"></div>
       <div class="chat-row">
-        <input type="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="Your message" placeholder="Say something…" />
+        <input type="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="Your message" placeholder="Or type anything…" />
         <button type="submit">Send</button>
       </div>
       <div class="chat-note">AI answers can be wrong. Messages go to Cloudflare, so don't type private details.</div>`;
     this.nameEl = this.panel.querySelector('b')!;
     this.logEl = this.panel.querySelector('.chat-log')!;
+    this.choicesEl = this.panel.querySelector('.chat-choices')!;
+    if (!this.enabled) for (const el of this.panel.querySelectorAll<HTMLElement>('.chat-row, .chat-note')) el.hidden = true;
     this.input = this.panel.querySelector('input')!;
     this.sendBtn = this.panel.querySelector('[type=submit]')!;
     root.appendChild(this.panel);
@@ -56,7 +69,10 @@ export class ChatBox {
     for (const type of ['keydown', 'keyup'] as const) {
       this.panel.addEventListener(type, (event) => {
         event.stopPropagation();
-        if (type === 'keydown' && event.code === 'Escape') this.close();
+        if (type !== 'keydown') return;
+        if (event.code === 'Escape') this.close();
+        const digit = event.target === this.input ? 0 : Number(event.key);
+        if (digit && !event.repeat) (this.choicesEl.children[digit - 1] as HTMLElement | undefined)?.click();
       });
     }
   }
@@ -65,9 +81,10 @@ export class ChatBox {
     return !this.panel.hidden;
   }
 
-  open(who: string): void {
-    if (!this.enabled || this.isOpen) return;
+  open(who: string, opening: Line, replies: Reply[]): void {
+    if (this.isOpen) return;
     this.who = who;
+    this.replies = replies;
     this.nameEl.textContent = who;
     this.logEl.replaceChildren();
     for (const turn of this.history.get(who) ?? []) {
@@ -76,14 +93,53 @@ export class ChatBox {
     }
     this.panel.hidden = false;
     this.onOpenChange(true);
-    this.input.focus();
+    this.line(who, opening);
+    this.offer();
   }
 
   close(): void {
     if (!this.isOpen) return;
     this.panel.hidden = true;
+    window.clearTimeout(this.timer);
     this.input.blur();
     this.onOpenChange(false);
+  }
+
+  /** Say a Tulu line: its meaning underneath, and out loud. */
+  private line(name: string, [tulu, english]: Line): void {
+    const el = this.say(name, tulu);
+    const meaning = document.createElement('small');
+    meaning.textContent = english;
+    el.appendChild(meaning);
+    this.logEl.scrollTop = this.logEl.scrollHeight;
+    this.speak(tulu, name === 'You' ? 'man' : voiceOf(name));
+  }
+
+  /** Buttons for the next few things to say; 1 to 4 on a keyboard. */
+  private offer(): void {
+    const shown = [...this.replies.slice(0, CHOICES), GOODBYE];
+    this.choicesEl.replaceChildren(...shown.map((reply) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const meaning = document.createElement('small');
+      meaning.textContent = reply.you[1];
+      button.append(reply.you[0], meaning);
+      button.addEventListener('click', () => this.pick(reply));
+      return button;
+    }));
+    (this.choicesEl.firstElementChild as HTMLElement).focus({ preventScroll: true });
+  }
+
+  private pick(reply: Reply): void {
+    this.replies = this.replies.filter((r) => r !== reply);
+    this.line('You', reply.you);
+    this.choicesEl.replaceChildren();
+    this.panel.focus({ preventScroll: true }); // keeps the keys here, not walking the player away
+    this.timer = window.setTimeout(() => {
+      this.line(this.who, reply.them);
+      if (reply === GOODBYE) this.timer = window.setTimeout(() => this.close(), 1600);
+      else this.offer();
+    }, 1100);
   }
 
   private say(name: string, text: string): HTMLElement {
@@ -114,6 +170,7 @@ export class ChatBox {
       if (!res.ok) throw new Error(String(res.status));
       const { reply } = (await res.json()) as { reply: string };
       line.textContent = reply;
+      if (this.isOpen && this.who === who) this.speak(reply, voiceOf(who));
       this.history.set(who, [...turns, { me: text, them: reply }].slice(-6));
     } catch {
       line.textContent = FALLBACK[this.misses++ % FALLBACK.length];

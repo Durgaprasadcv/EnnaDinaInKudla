@@ -26,3 +26,12 @@
 /* 16px keeps iPhone Safari from zooming in on the field */
 .chat-row input { flex: 1; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47606a; border-radius: 10px; background: #0f191e; color: inherit; font-size: 16px; }
 .chat-note { margin-top: 6px; font-size: 12px; color: #a9b8bd; }
+.chat-box:focus { outline: none; }
+.chat-row[hidden], .chat-note[hidden] { display: none; }
+.chat-box small { display: block; font-size: 13px; font-weight: 400; color: #c3d0d4; }
+.chat-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; counter-reset: choice; min-height: 116px; align-content: start; }
+.chat-choices button { padding: 7px 10px; background: #1d3c45; border: 1px solid #47606a; text-align: left; counter-increment: choice; }
+.chat-choices button::before { content: counter(choice) '  '; color: #ffd27d; }
+body.touch .chat-choices button::before { content: none; }
+.chat-choices button:focus-visible, .chat-choices button:hover { border-color: #ffd27d; }
+.chat-choices + .chat-row { margin-top: 8px; }
