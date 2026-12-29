@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surfaceGrain } from './surfaceGrain';
 import type { AABBCollider } from '../core/types';
 import { CONFIG } from '../core/config';
 import { closedPath } from './path';
@@ -44,37 +45,67 @@ export function createCoconutPalm(x: number, z: number, height: number, seed: nu
   group.position.set(x, 0, z);
 
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#8d6e53', roughness: 0.9 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: '#3b7d3e', roughness: 0.78 });
-
   const leanX = Math.sin(seed * 3.1) * 0.65;
   const leanZ = Math.cos(seed * 2.3) * 0.65;
+  const low = new THREE.Vector3();
+  const high = new THREE.Vector3();
+  const axis = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
 
-  const segments = 5;
+  const segments = 6;
   for (let i = 0; i < segments; i++) {
     const t = i / segments;
-    const segH = height / segments;
-    const rBot = 0.24 - t * 0.08;
-    const rTop = 0.22 - (t + 1 / segments) * 0.08;
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segH + 0.08, 7), trunkMat);
-    seg.position.set(leanX * t, segH * (i + 0.5), leanZ * t);
-    seg.castShadow = true;
-    group.add(seg);
+    const next = (i + 1) / segments;
+    low.set(leanX * t * t, height * t, leanZ * t * t);
+    high.set(leanX * next * next, height * next, leanZ * next * next);
+    axis.copy(high).sub(low);
+    const radius = 0.23 - t * 0.10;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.10 / segments, radius, axis.length() + 0.03, 8), trunkMat);
+    trunk.position.copy(low).lerp(high, 0.5);
+    trunk.quaternion.setFromUnitVectors(up, axis.normalize());
+    trunk.castShadow = true;
+    group.add(trunk);
   }
 
+  // Two overlapping layers of curved, tapered fronds, batched as one moving crown.
   const crown = new THREE.Group();
   crown.position.set(leanX, height, leanZ);
-  for (let i = 0; i < 7; i++) {
-    const angle = (i / 7) * Math.PI * 2 + seed;
-    const frond = new THREE.Group();
-    frond.rotation.y = angle;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.07, 2.8), leafMat);
-    blade.position.set(0, -0.18, 1.35);
-    blade.rotation.x = 0.28;
-    blade.castShadow = true;
-    frond.add(blade);
-    crown.add(frond);
+  const vertices: number[] = [];
+  const triangles: number[] = [];
+  const colors: number[] = [];
+  const sun = new THREE.Color('#648849');
+  const shade = new THREE.Color('#306447');
+  const rows = 9;
+  for (let i = 0; i < 10; i++) {
+    const turn = i * 2.39996 + seed;
+    const length = (i < 7 ? 2.55 : 1.9) * (0.86 + 0.19 * Math.sin(seed + i * 1.36));
+    const base = vertices.length / 3;
+    for (let row = 0; row <= rows; row++) {
+      const t = row / rows;
+      const z = length * t;
+      const y = Math.sin(t * Math.PI) * (i < 7 ? 0.40 : 0.69) - t * t * (i < 7 ? 1.0 : 0.25);
+      const width = (0.035 + 0.31 * Math.sin(Math.PI * t)) * (row % 2 ? 0.82 : 1);
+      for (const edge of [-1, 0, 1]) {
+        const x = width * edge;
+        vertices.push(x * Math.cos(turn) + z * Math.sin(turn), y + (edge === 0 ? 0.07 : 0), z * Math.cos(turn) - x * Math.sin(turn));
+        const c = edge === 0 || (i + row) % 4 === 0 ? sun : shade;
+        colors.push(c.r, c.g, c.b);
+      }
+      if (row === 0) continue;
+      const k = base + row * 3;
+      for (const side of [0, 1]) triangles.push(k + side - 3, k + side, k + side - 2, k + side - 2, k + side, k + side + 1);
+    }
   }
-  mergeStatic(crown);
+  const leaves = new THREE.BufferGeometry();
+  leaves.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  leaves.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  leaves.setIndex(triangles);
+  leaves.computeVertexNormals();
+  const canopy = new THREE.Mesh(leaves, new THREE.MeshStandardMaterial({
+    vertexColors: true, side: THREE.DoubleSide, roughness: 0.86,
+  }));
+  canopy.castShadow = true;
+  crown.add(canopy);
   group.add(keepMoving(crown));
 
   return { group, crown };
@@ -133,39 +164,18 @@ function createNeighborHouse(
   return g;
 }
 
-/** Tiled surface variation with no external imagery or geographic information. */
-function surfaceGrain(repeatX: number, repeatY: number, contrast: number): THREE.DataTexture {
-  const size = 128;
-  const rgba = new Uint8Array(size * size * 4);
-  let seed = 22171;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const u = x * 2 * Math.PI / size;
-      const v = y * 2 * Math.PI / size;
-      const variation = 0.50 + 0.23 * Math.sin(3 * u + 2 * v) * Math.cos(2 * u - 3 * v);
-      const shade = 255 - contrast * (variation + (seed / 4294967296 - 0.5) * 0.44);
-      const index = (y * size + x) * 4;
-      rgba[index] = rgba[index + 1] = rgba[index + 2] = shade;
-      rgba[index + 3] = 255;
-    }
-  }
-  const texture = new THREE.DataTexture(rgba, size, size);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(repeatX, repeatY);
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
-}
-
 /** The home plot around the house: courtyard, boundary walls, clothes line and greenery. */
 export function buildPlot(group: THREE.Group, colliders: AABBCollider[]): void {
   // Home plot: concrete courtyard, carport floor and a short apron to the south road
   const slab = (x0: number, x1: number, z0: number, z1: number, color: string): void => {
-    addSimpleBox(group, x1 - x0, 0.04, z1 - z0, (x0 + x1) / 2, -0.005, (z0 + z1) / 2, color, { castShadow: false, roughness: 0.95 });
+    const width = x1 - x0, depth = z1 - z0;
+    const paving = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), new THREE.MeshStandardMaterial({
+      color, roughness: 0.96, map: surfaceGrain(width / 3.5, depth / 3.5, 35),
+    }));
+    paving.rotation.x = -Math.PI / 2;
+    paving.position.set((x0 + x1) / 2, 0.015, (z0 + z1) / 2);
+    paving.receiveShadow = true;
+    group.add(paving);
   };
   slab(-12.4, 0, -3, 12.4, '#a5a39c');
   slab(0, 9, 6, 12.4, '#a5a39c');

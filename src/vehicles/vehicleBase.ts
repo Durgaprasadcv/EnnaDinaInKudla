@@ -208,10 +208,31 @@ export abstract class VehicleBase {
   }
 
   /** Swing open the front door on the side facing (x, z), as someone gets in or out; it shuts again by itself. */
-  swingDoor(x: number, z: number): void {
+  swingDoor(x: number, z: number, seconds = 0.9): void {
     const right = (x - this.position.x) * Math.cos(this.yaw) - (z - this.position.z) * Math.sin(this.yaw);
     const door = this.doors.find((d) => !d.rear && d.side === (right >= 0 ? 1 : -1));
-    if (door) door.hold = 0.9;
+    if (door) door.hold = seconds;
+  }
+
+  /**
+   * The step-in path for someone at (x, z): a spot beside the driver's seat on their side, then the seated
+   * rider's place (feet origin, world space), the vehicle's heading and the pose to settle into.
+   */
+  boardingPath(x: number, z: number): { door: Vec3; seat: Vec3; yaw: number; pose: AvatarPose } | null {
+    if (!this.rider) return null;
+    this.group.updateMatrixWorld(true);
+    const seat = new THREE.Vector3();
+    this.rider.root.getWorldPosition(seat);
+    const local = this.rider.root.position;
+    const side = (x - this.position.x) * Math.cos(this.yaw) - (z - this.position.z) * Math.sin(this.yaw) >= 0 ? 1 : -1;
+    const out = this.id === 'bike' ? 0.6 : 1.45; // a step clear of the body: scooter side or open car door
+    const lx = side * out, lz = local.z; // local +Z is towards the back
+    const door = {
+      x: this.position.x + Math.cos(this.yaw) * lx + Math.sin(this.yaw) * lz,
+      y: this.position.y,
+      z: this.position.z - Math.sin(this.yaw) * lx + Math.cos(this.yaw) * lz,
+    };
+    return { door, seat: { x: seat.x, y: seat.y, z: seat.z }, yaw: this.yaw, pose: this.riderPose };
   }
 
   private updateLampsAndDoors(dt: number, input: InputState | null): void {

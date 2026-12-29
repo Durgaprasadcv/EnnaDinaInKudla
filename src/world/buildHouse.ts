@@ -216,6 +216,7 @@ function buildRoomDoor(
   frame.position.set(x, y, z);
   frame.rotation.y = yaw;
   const hinge = keepMoving(new THREE.Group());
+  hinge.name = 'bedroom_door_hinge';
   hinge.position.z = -width / 2;
   frame.add(hinge);
   group.add(frame);
@@ -622,6 +623,7 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   // Two framed glass leaves slide away from the middle of the existing opening.
   const sliders = [-1, 1].map((side) => {
     const panel = keepMoving(new THREE.Group());
+    panel.name = 'terrace_door_leaf';
     const closedX = 4.4 + side * 0.47;
     panel.position.set(closedX, floorY, -2.84);
     group.add(panel);

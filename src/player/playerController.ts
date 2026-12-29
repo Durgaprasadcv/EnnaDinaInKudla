@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { AABBCollider, InputState, KeyId, SeatSpec, WorldSnapshot } from '../core/types';
-import { buildAvatar, poseAvatar } from '../core/avatar';
+import type { AABBCollider, InputState, KeyId, SeatSpec, Vec3, WorldSnapshot } from '../core/types';
+import { buildAvatar, poseAvatar, type AvatarPose } from '../core/avatar';
 import { CONFIG } from '../core/config';
 import { stepOnFoot, type Air } from './collision';
 
@@ -33,6 +33,11 @@ export class PlayerController {
   private keyBadges: Record<KeyId, THREE.Mesh>;
   private walkPhase = 0;
   private animationTime = 0;
+  /** Walking up to a vehicle and stepping in; the game hands over to the seated rider when it ends. */
+  private boarding: {
+    from: THREE.Vector3; door: THREE.Vector3; seat: THREE.Vector3;
+    walkTime: number; t: number; yaw: number; pose: AvatarPose; onDone: () => void;
+  } | null = null;
 
   private at: Seat; // current or last seat
   readonly seatShift = new THREE.Vector3(); // moves the seated eye, for the swing
@@ -90,6 +95,7 @@ export class PlayerController {
   }
 
   resetToDesk(): void {
+    this.boarding = null;
     this.at = this.desk;
     this.air.vy = null;
     this.seatShift.set(0, 0, 0);
@@ -110,7 +116,7 @@ export class PlayerController {
   }
 
   isTransitioning(): boolean {
-    return this.transitioning;
+    return this.transitioning || this.boarding !== null;
   }
 
   beginStandUp(world: WorldSnapshot, onComplete: () => void): void {
@@ -176,6 +182,7 @@ export class PlayerController {
   }
 
   placeAt(x: number, y: number, z: number, yaw: number): void {
+    this.boarding = null;
     this.transitioning = false;
     this.position.set(x, y, z);
     this.yaw = yaw;
@@ -185,6 +192,47 @@ export class PlayerController {
     this.air.vy = null;
     this.syncAvatarTransform(0, false, false);
     this.avatar.visible = true;
+  }
+
+  /** Walk to the vehicle's door (or the scooter's side), then turn and sit into the seat; onDone hands over. */
+  beginBoarding(path: { door: Vec3; seat: Vec3; yaw: number; pose: AvatarPose }, onDone: () => void): void {
+    const door = new THREE.Vector3(path.door.x, path.door.y, path.door.z);
+    const walk = Math.hypot(door.x - this.position.x, door.z - this.position.z);
+    this.boarding = {
+      from: this.position.clone(), door, seat: new THREE.Vector3(path.seat.x, path.seat.y, path.seat.z),
+      walkTime: Math.min(0.7, Math.max(0.15, walk / 2.6)), t: 0, yaw: path.yaw, pose: path.pose, onDone,
+    };
+  }
+
+  private updateBoarding(dt: number, world: WorldSnapshot, camera: THREE.PerspectiveCamera): void {
+    const b = this.boarding!;
+    const STEP_IN = 0.6;
+    b.t += dt;
+    let pose: AvatarPose = 'walk';
+    if (b.t < b.walkTime) {
+      // Walk up to the door, facing where we're going
+      this.position.lerpVectors(b.from, b.door, b.t / b.walkTime);
+      const dx = b.door.x - b.from.x, dz = b.door.z - b.from.z;
+      if (Math.hypot(dx, dz) > 0.05) this.avatarYaw = lerpAngle(this.avatarYaw, Math.atan2(-dx, -dz), Math.min(1, dt * 14));
+      this.walkPhase += dt * Math.PI * 2 * (CONFIG.player.walkSpeed / 2.2);
+    } else {
+      // Turn to face forward and settle into the seat
+      const k = Math.min(1, (b.t - b.walkTime) / STEP_IN);
+      const e = k * k * (3 - 2 * k);
+      this.position.lerpVectors(b.door, b.seat, e);
+      this.avatarYaw = lerpAngle(this.avatarYaw, b.yaw, Math.min(1, dt * 10));
+      pose = k < 0.35 ? 'stand' : b.pose;
+    }
+    this.avatar.position.copy(this.position);
+    this.avatar.rotation.y = this.avatarYaw;
+    this.animationTime += dt;
+    poseAvatar(this.rig, pose, this.walkPhase, this.animationTime, dt);
+    camera.position.copy(this.computeFollowCameraPos(world, dt));
+    camera.lookAt(this.focus);
+    if (b.t >= b.walkTime + STEP_IN) {
+      this.boarding = null;
+      b.onDone();
+    }
   }
 
   /** How far a camera-sized probe travels from `from` before meeting a blocker. */
@@ -366,6 +414,10 @@ export class PlayerController {
   ): void {
     if (this.transitioning) {
       this.updateTransition(dt, camera);
+      return;
+    }
+    if (this.boarding) {
+      this.updateBoarding(dt, world, camera);
       return;
     }
 

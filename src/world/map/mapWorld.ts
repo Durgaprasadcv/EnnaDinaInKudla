@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../../core/types';
 import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
+import { surfaceGrain } from '../surfaceGrain';
 import { BAYS, STOREY, TREE_KINDS, houseMaterial, luck, treeGeometries } from './mapLook';
 
 /** Baked by tools/bake-map.mjs into the gitignored public/map-local/. Metres from home, +X east, -Z north. */
@@ -39,9 +40,9 @@ interface LoadedTile {
 }
 
 const KEEP = 2; // tiles further than this (in tiles) from the player are unloaded
-const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: surfaceGrain(1, 1, 48) });
 const shoulderMat = new THREE.MeshStandardMaterial({ color: '#8f7353', roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }); // ribbon winding follows travel direction
+const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, map: surfaceGrain(1, 1, 36), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }); // ribbon winding follows travel direction
 const buildingMat = houseMaterial();
 const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
 const treeShapes = treeGeometries(); // shared by every tile, so never disposed
@@ -55,7 +56,7 @@ const LUSH = new THREE.Color('#4f8a42');
 const DRY = new THREE.Color('#86984f');
 const SOIL = new THREE.Color('#a8694a');
 const PAINT = new THREE.Color('#e9e2cf');
-const ASPHALT = new THREE.Color('#3a3f45');
+const ASPHALT = new THREE.Color('#51575b');
 const PATH = new THREE.Color('#9c8f7a');
 const CONCRETE = new THREE.Color('#b9b4aa');
 
@@ -196,7 +197,11 @@ export class MapWorld {
     const ground = new THREE.PlaneGeometry(s, s, g - 1, g - 1);
     ground.rotateX(-Math.PI / 2);
     const gp = ground.attributes.position;
-    for (let k = 0; k < gp.count; k++) gp.setY(k, d.heights[k]);
+    const groundUV = ground.attributes.uv;
+    for (let k = 0; k < gp.count; k++) {
+      gp.setY(k, d.heights[k]);
+      groundUV.setXY(k, (gp.getX(k) + d.i * s + s / 2) / 7, (gp.getZ(k) + d.j * s + s / 2) / 7);
+    }
     ground.translate(d.i * s + s / 2, 0, d.j * s + s / 2);
     ground.computeVertexNormals();
     // Grass that varies from lush to dry, with patches of red laterite soil
@@ -214,7 +219,7 @@ export class MapWorld {
     group.add(groundMesh);
 
     // Roads: ribbons three points wide, laid onto the ground triangles
-    const pos: number[] = [], col: number[] = [], idx: number[] = [];
+    const pos: number[] = [], col: number[] = [], idx: number[] = [], roadUV: number[] = [];
     const edgePos: number[] = [], edgeIdx: number[] = [];
     for (const r of d.roads) {
       const n = r.p.length / 2, c = r.c === 'lane' ? CONCRETE : r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
@@ -235,7 +240,9 @@ export class MapWorld {
         for (const across of [-0.5, 0, 0.5]) {
           const x = r.p[k * 2] + (dx * past + dz * r.w * across) / len, z = r.p[k * 2 + 1] + (dz * past - dx * r.w * across) / len;
           pos.push(x, this.surface(d, x, z) + 0.1, z);
-          col.push(c.r, c.g, c.b);
+          const worn = across === 0 ? 0.96 : 1.08;
+          col.push(c.r * worn, c.g * worn, c.b * worn);
+          roadUV.push(x / 4, z / 4);
         }
         if (k === 0) continue;
         const v = start + k * 3;
@@ -259,6 +266,7 @@ export class MapWorld {
         for (const [px, pz] of [[x + ox, z + oz], [x - ox, z - oz], [x2 + ox, z2 + oz], [x2 - ox, z2 - oz]]) {
           pos.push(px, this.surface(d, px, pz) + 0.125, pz);
           col.push(PAINT.r, PAINT.g, PAINT.b);
+          roadUV.push(px / 4, pz / 4);
         }
         idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
@@ -267,6 +275,7 @@ export class MapWorld {
       const roads = new THREE.BufferGeometry();
       roads.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       roads.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      roads.setAttribute('uv', new THREE.Float32BufferAttribute(roadUV, 2));
       roads.setIndex(idx);
       roads.computeVertexNormals();
       const mesh = new THREE.Mesh(roads, roadMat);
