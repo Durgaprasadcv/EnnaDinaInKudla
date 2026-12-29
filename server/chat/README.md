@@ -8,5 +8,13 @@ past that it returns an error until the next day (00:00 UTC) and the game falls 
 3. In the project root, create `.env.local` with `VITE_CHAT_URL=<that address>` and restart the game.
 4. When the game is online, add its address to `ALLOWED_ORIGINS` in `wrangler.toml` and deploy again.
 
-What players type goes to Cloudflare to be answered. This Worker stores none of it. Weather: Open-Meteo. Headlines: The Hindu.
+What players type goes to Cloudflare to be answered. This Worker stores none of it.
+Live facts, refreshed every 15 minutes, each optional (chat still works if one is down): weather from Open-Meteo,
+headlines from The Hindu (Mangaluru), more local news via a Google News search (Daijiworld, Udayavani and others publish no
+feed of their own), trending searches from Google Trends' public feed (Karnataka, else India), and live cricket scores from
+ESPNcricinfo's feed. The trends and cricket feeds are public but undocumented, so they may change without notice.
+
+Type in English and characters answer in English with a little Tulu. Type in Tulu, in English letters or Kannada script, and
+they answer in simple Tulu in the same script with the English meaning. AI models know Tulu less well than English, so
+expect some mistakes; the prompt tells them to use English rather than borrow Kannada words when unsure.
 Check: `node tests/chat.check.mjs` from the project root.

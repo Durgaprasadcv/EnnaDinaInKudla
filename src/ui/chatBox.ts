@@ -26,7 +26,7 @@ export class ChatBox {
       <div class="chat-head"><b></b><button type="button" aria-label="Close chat">×</button></div>
       <div class="chat-log" role="log" aria-live="polite"></div>
       <div class="chat-row">
-        <input type="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="Your message" placeholder="Say something…" />
+        <input type="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="Your message" placeholder="Say something, in English or Tulu…" />
         <button type="submit">Send</button>
       </div>
       <div class="chat-note">AI answers can be wrong. Messages go to Cloudflare, so don't type private details.</div>`;
