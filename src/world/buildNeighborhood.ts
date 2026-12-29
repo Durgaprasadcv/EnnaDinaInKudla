@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../core/types';
 import { CONFIG } from '../core/config';
+import { KUDLA_PLINTH, KUDLA_ROOFS, KUDLA_WALLS, pick } from './kudlaPaint';
 import { buildStreetLife, type Obstacle } from './streetLife';
 import { buildAvatar, poseAvatar, MY_LOOK, type AvatarRig } from '../core/avatar';
 
@@ -88,6 +89,7 @@ function createNeighborHouse(
   g.rotation.y = yaw;
 
   addSimpleBox(g, w, h, d, 0, h / 2, 0, wallColor);
+  addSimpleBox(g, w + 0.04, 0.6, d + 0.04, 0, 0.3, 0, KUDLA_PLINTH, { castShadow: false }); // red plinth band
 
   // Mangalore-tile pitched roof
   const roof = new THREE.Mesh(
@@ -262,8 +264,8 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     [0, -58, 12, 8.5, 4.3, '#f7e3c6', '#ad4730', 0],
   ];
 
-  neighbors.forEach(([x, z, w, d, h, wc, rc, yaw], i) => {
-    group.add(createNeighborHouse(x, z, w, d, h, wc, rc, yaw));
+  neighbors.forEach(([x, z, w, d, h, , , yaw], i) => {
+    group.add(createNeighborHouse(x, z, w, d, h, pick(KUDLA_WALLS, i * 3 + 1), pick(KUDLA_ROOFS, i), yaw));
     const rotated = Math.abs(Math.sin(yaw)) > 0.7;
     const cw = rotated ? d : w;
     const cd = rotated ? w : d;
