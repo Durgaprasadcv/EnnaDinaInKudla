@@ -162,7 +162,8 @@ ${facts}`;
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') ?? '';
-    const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
+    // EXTRA_ORIGINS is a Cloudflare secret for private addresses, such as a phone on the home network; it survives redeploys
+    const allowed = `${env.ALLOWED_ORIGINS ?? ''},${env.EXTRA_ORIGINS ?? ''}`.split(',').map((o) => o.trim()).filter(Boolean);
     const headers = { 'Content-Type': 'application/json', Vary: 'Origin' };
     headers['X-Chat-Version'] = VERSION;
     headers['Access-Control-Expose-Headers'] = 'X-Chat-Version';
