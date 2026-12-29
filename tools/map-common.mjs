@@ -8,7 +8,7 @@ export const CHUNK = 500;       // metres per raw download chunk and per game ti
 export const DEM_ZOOM = 13;     // Terrarium zoom: about 18 m per pixel at Mangaluru's latitude
 const M_PER_DEG = 111320;
 
-/** map.local.json: { lat, lon, radiusKm, yawDeg?, offsetM?: [x, z] }. Never committed. */
+/** map.local.json: { lat, lon, radiusKm, yawDeg?, offsetM?: [x, z], fetchChunkM? }. Never committed. */
 export function readConfig(path = process.env.MAP_CONFIG ?? 'map.local.json') {
   let cfg;
   try {
@@ -29,14 +29,14 @@ export function projector(cfg) {
   };
 }
 
-/** Raw chunks (unrotated metre grid) that touch the radius circle. */
-export function chunksInRadius(radiusM) {
-  const n = Math.ceil(radiusM / CHUNK);
+/** Raw chunks (unrotated metre grid, `size` metres square) that touch the radius circle. */
+export function chunksInRadius(radiusM, size = CHUNK) {
+  const n = Math.ceil(radiusM / size);
   const out = [];
   for (let i = -n; i < n; i++) {
     for (let j = -n; j < n; j++) {
-      const cx = Math.max(i * CHUNK, Math.min(0, (i + 1) * CHUNK));
-      const cz = Math.max(j * CHUNK, Math.min(0, (j + 1) * CHUNK));
+      const cx = Math.max(i * size, Math.min(0, (i + 1) * size));
+      const cz = Math.max(j * size, Math.min(0, (j + 1) * size));
       if (Math.hypot(cx, cz) <= radiusM) out.push([i, j]);
     }
   }

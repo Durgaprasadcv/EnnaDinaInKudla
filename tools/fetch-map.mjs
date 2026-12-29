@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { CHUNK, DEM_ZOOM, RAW, chunksInRadius, lat2tile, lon2tile, projector, readConfig } from './map-common.mjs';
 
-const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const OVERPASS = process.env.OVERPASS_URL ?? 'https://overpass-api.de/api/interpreter'; // or a mirror
 const DEM_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -26,17 +26,19 @@ const radiusM = cfg.radiusKm * 1000;
 const { toLatLon } = projector(cfg);
 mkdirSync(RAW, { recursive: true });
 
-// 1. OpenStreetMap, one Overpass query per 500 m chunk
-const chunks = chunksInRadius(radiusM);
+// 1. OpenStreetMap, one Overpass query per download chunk
+// Bigger download chunks mean fewer queries (a 10 km map: 2000 m -> about 80 instead of 1,260)
+const size = cfg.fetchChunkM ?? CHUNK;
+const chunks = chunksInRadius(radiusM, size);
 let done = 0;
 for (const [i, j] of chunks) {
-  const file = `${RAW}/osm_${i}_${j}.json`;
+  const file = `${RAW}/osm_${size}_${i}_${j}.json`;
   done++;
   if (existsSync(file)) continue;
-  const [n, w] = toLatLon(i * CHUNK, j * CHUNK);
-  const [s, e] = toLatLon((i + 1) * CHUNK, (j + 1) * CHUNK);
+  const [n, w] = toLatLon(i * size, j * size);
+  const [s, e] = toLatLon((i + 1) * size, (j + 1) * size);
   const bb = `(${s},${w},${n},${e})`;
-  const query = `[out:json][timeout:90];(
+  const query = `[out:json][timeout:180];(
     way["highway"]${bb}; way["building"]${bb};
     way["natural"~"^(water|beach|sand|wood|scrub)$"]${bb}; way["waterway"="riverbank"]${bb};
     way["landuse"~"^(grass|forest|meadow|orchard|farmland|recreation_ground)$"]${bb}; way["leisure"="park"]${bb};

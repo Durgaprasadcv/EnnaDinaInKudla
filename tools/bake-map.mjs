@@ -62,7 +62,7 @@ const heightAt = (gx, gz) => {
 // ---------- OpenStreetMap ----------
 const ways = new Map();
 for (const f of readdirSync(RAW)) {
-  if (!/^osm_-?\d+_-?\d+\.json$/.test(f)) continue;
+  if (!/^osm_(\d+_)?-?\d+_-?\d+\.json$/.test(f)) continue;
   for (const el of JSON.parse(readFileSync(`${RAW}/${f}`, 'utf8')).elements ?? []) {
     if (el.type === 'way' && el.geometry?.length > 1) ways.set(el.id, el);
   }
