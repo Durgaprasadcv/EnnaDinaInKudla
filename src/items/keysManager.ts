@@ -115,21 +115,19 @@ export class KeysManager {
         },
         radius: 2.8,
         getPrompt: () => {
-          if (this.store.heldKey === id) return `E — Put ${label} back`;
-          if (this.store.heldKey !== null) return `E — Swap for ${label}`;
-          return `E — Pick up ${label}`;
+          return this.store.hasKey(id) ? `E — Put ${label} back` : `E — Pick up ${label}`;
         },
         interact: () => {
-          if (this.store.heldKey === id) {
-            this.store.setHeldKey(null);
+          const held = this.store.heldKeys;
+          if (this.store.hasKey(id)) {
+            this.store.setHeldKeys(held.filter((k) => k !== id));
             this.store.showNotice(`Put the ${label} back on your desk`);
           } else {
-            const swapped = this.store.heldKey !== null;
-            this.store.setHeldKey(id);
+            this.store.setHeldKeys([...held, id]);
             this.store.showNotice(
-              swapped
-                ? `Swapped to the ${label}. The other key is back on your desk.`
-                : `Picked up the ${label}. Head down to the courtyard.`
+              held.length > 0
+                ? 'You have both keys. Take either vehicle.'
+                : `Picked up the ${label}. You can take the ${KEY_LABEL[id === 'car' ? 'bike' : 'car']} too.`
             );
           }
         },
@@ -139,14 +137,13 @@ export class KeysManager {
 
   syncVisibility(): void {
     for (const { id, fob, halo } of Object.values(this.keys)) {
-      fob.visible = this.store.heldKey !== id;
+      fob.visible = !this.store.hasKey(id);
       halo.material.opacity = fob.visible ? 0.8 : 0.25; // a dim ring marks where the held key goes back
     }
   }
 
   reset(): void {
-    this.store.setHeldKey(null);
-    this.syncVisibility();
+    this.store.setHeldKeys([]);
   }
 
   update(time: number): void {

@@ -244,13 +244,13 @@ function bootstrap(): void {
       position: vehicle.position,
       radius: id === 'car' ? 3.4 : 2.9,
       getPrompt: () => {
-        if (store.heldKey === id) {
+        if (store.hasKey(id)) {
           return id === 'car' ? 'E — Enter Jimny' : 'E — Mount scooter';
         }
         return keysNeeded;
       },
       interact: () => {
-        if (store.heldKey !== id) {
+        if (!store.hasKey(id)) {
           store.showNotice(keysNeeded);
           return;
         }
@@ -291,7 +291,7 @@ function bootstrap(): void {
     paused: true,
   };
 
-  // Guide state: last waypoint, its direction, and whether the held key's vehicle has just been parked
+  // Guide state: last waypoint, its direction, and whether a vehicle has just been parked
   const down = [world.anchors.standSpot.pos, ...DEFAULT_HOUSE_LAYOUT.route.map((r) => r.pos)];
   const up = down.slice(1).reverse();
   let guideStep: number | null = null;
@@ -301,14 +301,17 @@ function bootstrap(): void {
 
   const guideOnFoot = (): { goal: GuideGoal; objective: string } => {
     const a = world.anchors;
-    const key = store.heldKey;
-    // After parking, climbing the stair with the key still in hand means going back to swap.
-    const goingUp = !key || (parked && player.position.y > CONFIG.world.groundY + 0.3);
+    // With several keys, guide to the nearest vehicle they open.
+    const distTo = (id: VehicleId): number => vehicles[id].position.distanceTo(player.position);
+    const key = [...store.heldKeys].sort((p, q) => distTo(p) - distTo(q))[0];
+    const missing = (['car', 'bike'] as const).find((id) => !store.hasKey(id));
+    // After parking, climbing the stair with a key still on the desk means going back for it.
+    const goingUp = !key || (missing !== undefined && parked && player.position.y > CONFIG.world.groundY + 0.3);
     if (goingUp !== guideUp) guideStep = null;
     guideUp = goingUp;
     const pts = goingUp ? up : down;
     const i = (guideStep = nextWaypoint(pts, player.position, guideStep));
-    const color = !key || goingUp ? '#ffd166' : key === 'car' ? '#ef473a' : '#3b9eff';
+    const color = !key || goingUp || (!missing && i < pts.length) ? '#ffd166' : key === 'car' ? '#ef473a' : '#3b9eff';
 
     if (i < pts.length) {
       const [x, y, z] = pts[i];
@@ -316,22 +319,24 @@ function bootstrap(): void {
         goal: { x, y, z, color },
         objective: !goingUp
           ? DEFAULT_HOUSE_LAYOUT.route[i - 1].objective
-          : key ? 'Go up to your desk to swap keys' : 'Go back to your desk for a key',
+          : key ? `Go up to your desk for the ${KEY_LABEL[missing!]}` : 'Go back to your desk for a key',
       };
     }
     if (!key || goingUp) {
       const [c, b] = [a.keyCar.pos, a.keyBike.pos];
       return {
         goal: { x: (c[0] + b[0]) / 2, y: c[1], z: (c[2] + b[2]) / 2, color, height: 0.4, small: true },
-        objective: key ? 'Swap keys on your desk' : 'Choose a key on your desk',
+        objective: key ? `Pick up the ${KEY_LABEL[missing!]} on your desk` : 'Choose a key on your desk',
       };
     }
     const { x, y, z } = vehicles[key].position;
     const name = key === 'car' ? 'Jimny' : 'scooter';
     return {
       goal: { x, y, z, color, height: key === 'car' ? 3.0 : 2.4 },
-      objective: parked
-        ? `Take the ${name} again, or go up to your desk for the ${KEY_LABEL[key === 'car' ? 'bike' : 'car']}`
+      objective: !missing
+        ? 'Take the Jimny or the scooter: walk up and press E'
+        : parked
+        ? `Take the ${name} again, or go up to your desk for the ${KEY_LABEL[missing]}`
         : `Walk to the ${name} and press E`,
     };
   };
@@ -433,7 +438,7 @@ function bootstrap(): void {
         modeSnapshot === 'WALKING' ? [car.position, bike.position, player.position] : [car.position, bike.position]
       );
       keysManager.update(elapsed);
-      player.setHeldKey(store.heldKey);
+      player.setHeldKeys(store.heldKeys);
 
       const activeVehicle =
         modeSnapshot === 'DRIVING_CAR'
@@ -453,7 +458,7 @@ function bootstrap(): void {
           if (inputState.standPressed) {
             player.beginStandUp(world, () => {
               store.setMode('WALKING');
-              if (modeSnapshot === 'SEATED_AT_DESK' && !store.heldKey) store.showNotice('Choose the Jimny or scooter keys on your desk');
+              if (modeSnapshot === 'SEATED_AT_DESK' && store.heldKeys.length === 0) store.showNotice('Choose the Jimny or scooter keys on your desk');
             });
             endRest();
           }
@@ -505,7 +510,11 @@ function bootstrap(): void {
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
               store.setMode('WALKING');
               parked = true;
-              store.showNotice(`Exited ${activeVehicle.displayName}. The other key is upstairs on your desk.`);
+              store.showNotice(
+                store.heldKeys.length > 1
+                  ? `Exited ${activeVehicle.displayName}. You have both keys.`
+                  : `Exited ${activeVehicle.displayName}. The other key is upstairs on your desk.`
+              );
             }
           }
         } else {
@@ -541,7 +550,7 @@ function bootstrap(): void {
     hud.update(
       {
         mode: store.mode,
-        heldKey: store.heldKey,
+        heldKeys: store.heldKeys,
         prompt: store.prompt,
         notice: store.notice,
         speedKmh: store.speedKmh,

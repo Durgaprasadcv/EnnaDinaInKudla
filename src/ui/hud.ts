@@ -8,7 +8,7 @@ const MODE_LABELS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'At Computer Desk',
   RESTING: 'Resting',
   WALKING: 'On Foot',
-  DRIVING_CAR: 'Driving Car',
+  DRIVING_CAR: 'Driving Jimny',
   RIDING_BIKE: 'Riding Scooter',
 };
 
@@ -22,7 +22,7 @@ const CONTROL_HINTS: Record<GameMode, string> = {
 
 export class Hud {
   private modeEl: HTMLElement;
-  private keyDotEl: HTMLElement;
+  private keyDotsEl: HTMLElement;
   private keyTextEl: HTMLElement;
   private lookHintEl: HTMLElement;
   private promptEl: HTMLElement;
@@ -53,8 +53,12 @@ export class Hud {
           <div class="hud-row">
             <span class="badge" id="hud-mode">At Computer Desk</span>
             <span class="badge">
-              <span class="key-dot" id="hud-key-dot"></span>
-              <span id="hud-key-text">No Keys</span>
+              <span id="hud-key-dots" aria-hidden="true">
+                <span class="key-dot"></span>
+                <span class="key-dot car hidden"></span>
+                <span class="key-dot bike hidden"></span>
+              </span>
+              <span id="hud-key-text" role="status">No Keys</span>
             </span>
             <span class="badge" id="hud-clock"></span>
           </div>
@@ -103,8 +107,8 @@ export class Hud {
             <div class="how-to-title">How to play</div>
             <ol class="how-to-steps">
               <li>Stand up from your computer</li>
-              <li>Grab the <b class="car">car</b> or <b class="bike">scooter</b> keys from your desk</li>
-              <li>Walk to that vehicle and ride around Kudla</li>
+              <li>Take the <b class="car">Jimny</b> key, the <b class="bike">scooter</b> key, or both from your desk</li>
+              <li>Head down the terrace stairs to the courtyard. Carry both keys to switch vehicles there.</li>
             </ol>
             <div class="key-grid">
               <kbd>W A S D</kbd><span>Walk / drive</span>
@@ -125,7 +129,7 @@ export class Hud {
     `;
 
     this.modeEl = root.querySelector('#hud-mode')!;
-    this.keyDotEl = root.querySelector('#hud-key-dot')!;
+    this.keyDotsEl = root.querySelector('#hud-key-dots')!;
     this.keyTextEl = root.querySelector('#hud-key-text')!;
     this.lookHintEl = root.querySelector('#hud-look-hint')!;
     this.promptEl = root.querySelector('#hud-prompt')!;
@@ -166,15 +170,18 @@ export class Hud {
     this.modeEl.textContent = snapshot.activity ?? MODE_LABELS[snapshot.mode];
     this.controlsEl.textContent = CONTROL_HINTS[snapshot.mode];
 
-    this.keyDotEl.className = 'key-dot';
-    if (snapshot.heldKey === 'car') {
-      this.keyDotEl.classList.add('car');
-      this.keyTextEl.textContent = 'Car Keys';
-    } else if (snapshot.heldKey === 'bike') {
-      this.keyDotEl.classList.add('bike');
-      this.keyTextEl.textContent = 'Scooter Keys';
-    } else {
-      this.keyTextEl.textContent = 'No Keys';
+    const hasJimnyKey = snapshot.heldKeys.includes('car');
+    const hasScooterKey = snapshot.heldKeys.includes('bike');
+    const hasBothKeys = hasJimnyKey && hasScooterKey;
+    const keyText = hasBothKeys ? 'Jimny + Scooter keys'
+      : hasJimnyKey ? 'Jimny keys'
+      : hasScooterKey ? 'Scooter keys'
+      : 'No Keys';
+    if (this.keyTextEl.textContent !== keyText) {
+      this.keyDotsEl.children[0].classList.toggle('hidden', hasJimnyKey || hasScooterKey);
+      this.keyDotsEl.children[1].classList.toggle('hidden', !hasJimnyKey);
+      this.keyDotsEl.children[2].classList.toggle('hidden', !hasScooterKey);
+      this.keyTextEl.textContent = keyText;
     }
 
     // Pause / Click-to-play overlay
@@ -201,10 +208,10 @@ export class Hud {
     this.reticleEl.classList.toggle('hidden', !walking);
     this.objectiveEl.classList.toggle('hidden', !mounted && !walking);
     this.objectiveEl.textContent = this.objectiveText ?? (mounted
-      ? atHome ? 'Home driveway · Park and exit to swap vehicles' : 'Follow the loop · Home is marked on the minimap'
-      : snapshot.heldKey
-      ? snapshot.heldKey === 'car' ? 'Head outside to the car' : 'Head outside to the scooter'
-      : 'Find the key rack by the front door');
+      ? atHome
+        ? hasBothKeys ? 'Park and get out to switch vehicles' : 'Park and get out at home'
+        : 'Follow the loop · Home is marked on the minimap'
+      : snapshot.heldKeys.length ? 'Head down to the courtyard' : 'Choose a key on your desk');
 
     if (!snapshot.paused && snapshot.prompt) {
       this.promptEl.textContent = snapshot.prompt;

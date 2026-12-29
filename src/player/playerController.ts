@@ -30,7 +30,7 @@ export class PlayerController {
   pitch = 0;
   private avatarYaw = 0;
 
-  private heldKeyBadge: THREE.Mesh;
+  private keyBadges: Record<KeyId, THREE.Mesh>;
   private walkPhase = 0;
   private animationTime = 0;
 
@@ -54,17 +54,17 @@ export class PlayerController {
 
   constructor(private readonly desk: Seat) {
     this.at = desk;
-    this.heldKeyBadge = this.buildKeyFob();
+    this.avatar.name = 'player_avatar';
+    this.keyBadges = { car: this.buildKeyFob('#ef473a'), bike: this.buildKeyFob('#3b9eff') };
     this.resetToDesk();
   }
 
-  private buildKeyFob(): THREE.Mesh {
-    this.avatar.name = 'player_avatar';
+  private buildKeyFob(color: string): THREE.Mesh {
     const keyBadge = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 0.11, 0.04),
       new THREE.MeshStandardMaterial({
-        color: '#ef473a',
-        emissive: '#ef473a',
+        color,
+        emissive: color,
         emissiveIntensity: 0.45,
         roughness: 0.3,
       })
@@ -76,16 +76,12 @@ export class PlayerController {
     return keyBadge;
   }
 
-  setHeldKey(key: KeyId | null): void {
-    const mat = this.heldKeyBadge.material as THREE.MeshStandardMaterial;
-    if (key === null) {
-      this.heldKeyBadge.visible = false;
-    } else {
-      const hex = key === 'car' ? '#ef473a' : '#3b9eff';
-      mat.color.set(hex);
-      mat.emissive.set(hex);
-      this.heldKeyBadge.visible = true;
-    }
+  setHeldKeys(keys: readonly KeyId[]): void {
+    for (const badge of Object.values(this.keyBadges)) badge.visible = false;
+    keys.forEach((key, i) => {
+      this.keyBadges[key].visible = true;
+      this.keyBadges[key].position.x = (i - (keys.length - 1) / 2) * 0.1; // side by side in the hand
+    });
   }
 
   setAvatarVisible(visible: boolean): void {
@@ -264,7 +260,7 @@ export class PlayerController {
       this.walkPhase,
       this.animationTime,
       dt,
-      this.heldKeyBadge.visible
+      Object.values(this.keyBadges).some((badge) => badge.visible)
     );
   }
 

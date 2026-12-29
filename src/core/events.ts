@@ -28,7 +28,7 @@ export interface GameEvents {
   [key: string]: unknown;
   modeChanged: { from: GameMode; to: GameMode };
   pauseChanged: { paused: boolean };
-  keyChanged: { key: KeyId | null };
+  keyChanged: { keys: readonly KeyId[] };
   notice: { message: string; duration?: number };
   hudUpdated: HudSnapshot;
 }
@@ -42,7 +42,7 @@ export class GameStore {
   get paused(): boolean {
     return this.pauseState;
   }
-  heldKey: KeyId | null = null;
+  heldKeys: readonly KeyId[] = []; // in pickup order
   cameraView: CameraView = 'chase';
   prompt: string | null = null;
   notice: string | null = null;
@@ -63,10 +63,13 @@ export class GameStore {
     this.events.emit('pauseChanged', { paused: next });
   }
 
-  setHeldKey(key: KeyId | null): void {
-    if (this.heldKey === key) return;
-    this.heldKey = key;
-    this.events.emit('keyChanged', { key });
+  hasKey(key: KeyId): boolean {
+    return this.heldKeys.includes(key);
+  }
+
+  setHeldKeys(keys: readonly KeyId[]): void {
+    this.heldKeys = keys;
+    this.events.emit('keyChanged', { keys });
   }
 
   showNotice(message: string, duration = 2.6): void {

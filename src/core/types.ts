@@ -87,7 +87,7 @@ export interface InputState {
 
 export interface HudSnapshot {
   mode: GameMode;
-  heldKey: KeyId | null;
+  heldKeys: readonly KeyId[]; // in pickup order
   prompt: string | null;
   notice: string | null;
   speedKmh: number;
