@@ -6,12 +6,13 @@ import type {
   InputState,
   VehicleId,
   WorldSnapshot,
+  Vec3,
 } from '../core/types';
 import { CONFIG } from '../core/config';
 import { isCircleBlocked, resolveCircleCollisions } from '../player/collision';
 import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig } from '../core/avatar';
 
-type LampKind = 'head' | 'tail' | 'reverse';
+type LampKind = 'head' | 'tail' | 'reverse' | 'left' | 'right'; // left/right: amber indicators
 type GroundAt = (x: number, z: number, fromY?: number) => number | null;
 
 export interface VehicleParams {
@@ -39,8 +40,11 @@ export abstract class VehicleBase {
   /** Set by the game each frame: headlights and tail lights glow after dusk. */
   night = false;
   private lamps: Array<{ mat: THREE.MeshStandardMaterial; kind: LampKind }> = [];
-  private doors: Array<{ pivot: THREE.Group; side: 1 | -1; open: number; hold: number }> = [];
+  private doors: Array<{ pivot: THREE.Group; side: 1 | -1; rear: boolean; open: number; hold: number; local: [number, number] }> = [];
   private braking = false;
+  private blinkClock = 0;
+  /** Rear doors you can open and close by hand: a spot just outside each, kept up to date as the vehicle moves. */
+  readonly openableDoors: Array<{ spot: Vec3; isOpen: () => boolean; toggle: () => void }> = [];
 
   readonly position = new THREE.Vector3();
   yaw = 0;
@@ -187,31 +191,54 @@ export abstract class VehicleBase {
     return mat;
   }
 
-  /** A door hinged at its front edge on the given side (+1 right, -1 left); swingDoor opens it. */
-  protected addDoor(pivot: THREE.Group, side: 1 | -1): void {
-    this.doors.push({ pivot, side, open: 0, hold: 0 });
+  /**
+   * A door hinged at its front edge on the given side (+1 right, -1 left). Front doors swing as people get
+   * in or out (swingDoor); rear doors open and close by hand. `length` is the door's length from the hinge.
+   */
+  protected addDoor(pivot: THREE.Group, side: 1 | -1, rear = false, length = 0.9): void {
+    const door = { pivot, side, rear, open: 0, hold: 0, local: [pivot.position.x + side * 0.55, pivot.position.z + length / 2] as [number, number] };
+    this.doors.push(door);
+    if (rear) {
+      const spot = { x: 0, y: 0, z: 0 };
+      this.openableDoors.push({ spot, isOpen: () => door.hold > 0, toggle: () => { door.hold = door.hold > 0 ? 0 : Infinity; } });
+    }
   }
 
-  /** Swing open the door on the side facing (x, z), as someone gets in or out; it shuts again by itself. */
+  /** Swing open the front door on the side facing (x, z), as someone gets in or out; it shuts again by itself. */
   swingDoor(x: number, z: number): void {
     const right = (x - this.position.x) * Math.cos(this.yaw) - (z - this.position.z) * Math.sin(this.yaw);
-    const door = this.doors.find((d) => d.side === (right >= 0 ? 1 : -1));
+    const door = this.doors.find((d) => !d.rear && d.side === (right >= 0 ? 1 : -1));
     if (door) door.hold = 0.9;
   }
 
   private updateLampsAndDoors(dt: number, input: InputState | null): void {
     const on = this.isOccupied;
     this.braking = on && !!input && (input.handbrake || (input.forward < -0.1 && this.speed > 0.3) || (input.forward > 0.1 && this.speed < -0.3));
+    // Indicators blink on the side you're steering toward, about 1.5 times a second (positive steer is left)
+    this.blinkClock += dt;
+    const blinkOn = this.blinkClock * 3 % 2 < 1;
+    const signal = on && Math.abs(this.steerAngle) > 0.35 ? (this.steerAngle > 0 ? 'left' : 'right') : null;
     for (const { mat, kind } of this.lamps) {
       mat.emissiveIntensity =
         kind === 'head' ? (on ? (this.night ? 3 : 0.6) : 0.05)
         : kind === 'tail' ? (this.braking ? 3 : on ? (this.night ? 1.4 : 0.4) : 0.05)
-        : on && this.speed < -0.2 ? 2.5 : 0; // reverse
+        : kind === 'reverse' ? (on && this.speed < -0.2 ? 2.5 : 0)
+        : kind === signal && blinkOn ? 3 : 0.08; // indicators
     }
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     for (const d of this.doors) {
+      if (d.rear && Math.abs(this.speed) > 1) d.hold = 0; // doors shut once you drive off
       d.hold -= dt;
       d.open += ((d.hold > 0 ? 1 : 0) - d.open) * Math.min(1, dt * 7);
       d.pivot.rotation.y = d.side * d.open * 1.15;
+    }
+    let k = 0;
+    for (const d of this.doors) {
+      if (!d.rear) continue;
+      const spot = this.openableDoors[k++].spot; // local +Z is towards the back
+      spot.x = this.position.x + rx * d.local[0] + fx * d.local[1];
+      spot.y = this.position.y;
+      spot.z = this.position.z + rz * d.local[0] + fz * d.local[1];
     }
   }
 

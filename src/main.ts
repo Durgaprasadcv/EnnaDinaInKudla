@@ -374,6 +374,17 @@ function bootstrap(map: MapWorld | null): void {
     bike: { name: 'scooter', enter: 'E — Mount scooter', need: 'Scooter keys needed — on your desk', color: '#3b9eff' },
     friend: { name: 'XEV 9S', enter: 'E — Enter XEV 9S', need: 'XEV 9S keys needed — ask your friend', color: '#f3f5f6' },
   };
+  // Rear doors open and close by hand when you stand right beside them
+  for (const v of allVehicles) {
+    v.openableDoors.forEach((door, n) => interaction.register({
+      id: `door_${v.id}_${n}`,
+      kind: 'vehicle_door',
+      position: door.spot,
+      radius: 0.75,
+      getPrompt: () => (door.isOpen() ? 'E — Close rear door' : 'E — Open rear door'),
+      interact: door.toggle,
+    }));
+  }
   for (const id of Object.keys(vehicles) as VehicleId[]) {
     const vehicle = vehicles[id];
     const keysNeeded = VEHICLE_TEXT[id].need;
@@ -708,6 +719,7 @@ function bootstrap(map: MapWorld | null): void {
           if (inputState.passengerPressed && aboard) {
             const spot = activeVehicle.getExitPosition(groundWorld, others);
             if (spot) {
+              activeVehicle.swingDoor(spot.x, spot.z);
               friend.getOut(spot.x, spot.y, spot.z);
               friendRide = null;
               store.showNotice('Friend: “Solmelu!” — Thanks for the ride!', 4);
@@ -716,6 +728,8 @@ function bootstrap(map: MapWorld | null): void {
             }
           } else if (inputState.passengerPressed && friendNear(activeVehicle)) {
             friendRide = activeVehicle.id;
+            // The friend gets in at the passenger (left) door
+            activeVehicle.swingDoor(activeVehicle.position.x - Math.cos(activeVehicle.yaw) * 2, activeVehicle.position.z + Math.sin(activeVehicle.yaw) * 2);
             friend.getIn(activeVehicle.bodyTilt, PASSENGER_SEAT[friendRide]);
             store.showNotice('Friend: “Bale, poyi!” — Come, let\'s go!', 4);
           }
