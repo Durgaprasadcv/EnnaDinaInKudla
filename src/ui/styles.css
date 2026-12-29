@@ -247,6 +247,8 @@ body {
   width: calc(100% - 32px);
   max-height: calc(100% - 32px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #8b896e #14232a;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
 
@@ -524,4 +526,22 @@ body {
 
 .north-arrow {
   display: inline-block;
+}
+
+@media (max-height: 560px) {
+  .pause-card {
+    padding-block: 16px;
+  }
+  .pause-title {
+    font-size: 26px;
+  }
+  .how-to {
+    margin-top: 12px;
+  }
+  .how-to-steps li {
+    padding-block: 8px;
+  }
+  .pause-details summary {
+    padding-block: 8px;
+  }
 }

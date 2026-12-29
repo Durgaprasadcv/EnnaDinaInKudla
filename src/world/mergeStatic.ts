@@ -25,7 +25,7 @@ export function mergeStatic(root: THREE.Object3D): void {
     if (Array.isArray(material) || material.type !== 'MeshStandardMaterial' || material.transparent || material.map) return;
     const key = [
       material.color.getHexString(), material.emissive.getHexString(), material.emissiveIntensity, material.roughness,
-      material.metalness, material.side, object.castShadow, object.receiveShadow,
+      material.metalness, material.side, material.vertexColors, object.castShadow, object.receiveShadow,
     ].join();
     let batch = batches.get(key);
     if (!batch) batches.set(key, (batch = { material, cast: object.castShadow, receive: object.receiveShadow, parts: [] }));

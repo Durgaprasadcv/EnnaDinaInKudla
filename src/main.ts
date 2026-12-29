@@ -672,7 +672,6 @@ function bootstrap(map: MapWorld | null): void {
           if (inputState.standPressed && !ride) {
             player.beginStandUp(world, () => {
               store.setMode('WALKING');
-              if (modeSnapshot === 'SEATED_AT_DESK' && store.heldKeys.length === 0) store.showNotice('Choose the Jimny or scooter keys on your desk');
             });
             endRest();
           }
@@ -781,7 +780,7 @@ function bootstrap(map: MapWorld | null): void {
             : 'Head home: follow the green marker or the HOME pin on the map';
         }
       }
-      guide.update(goal, elapsed);
+      guide.update(goal, elapsed, camera.position);
       hud.setObjective(touch.active ? touchWords(objective) : objective);
     }
 

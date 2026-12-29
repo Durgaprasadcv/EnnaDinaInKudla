@@ -173,6 +173,7 @@ export class Hud {
   /** Draw the owner's real streets on the minimap instead of the practice loop. */
   setRealMap(roads: ReadonlyArray<{ w: number; p: number[] }>, route: readonly number[], friend: readonly number[], yawDeg = 0): void {
     this.realMap = { roads, route, friend };
+    this.nearRoads = null;
     this.northEl.style.transform = `rotate(${yawDeg}deg)`;
     const credit = document.createElement('div');
     credit.className = 'map-credit';
@@ -223,8 +224,10 @@ export class Hud {
   }
 
   update(snapshot: HudSnapshot, hasStarted: boolean): void {
-    this.modeEl.textContent = snapshot.activity ?? MODE_LABELS[snapshot.mode];
-    this.controlsEl.textContent = CONTROL_HINTS[snapshot.mode];
+    const mode = snapshot.activity ?? MODE_LABELS[snapshot.mode];
+    if (this.modeEl.textContent !== mode) this.modeEl.textContent = mode;
+    const controls = CONTROL_HINTS[snapshot.mode];
+    if (this.controlsEl.textContent !== controls) this.controlsEl.textContent = controls;
 
     const hasJimnyKey = snapshot.heldKeys.includes('car');
     const hasScooterKey = snapshot.heldKeys.includes('bike');
@@ -368,7 +371,7 @@ export class Hud {
     const homeX = Math.min(w - 6, Math.max(6, toX(this.home.pos[0])));
     const homeY = Math.min(h - 6, Math.max(6, toY(this.home.pos[2])));
     const homeLabelX = Math.min(w - 34, homeX + 7);
-    const homeLabelY = homeY + (homeX + 7 > w - 34 ? 12 : 3);
+    const homeLabelY = Math.min(h - 4, homeY + (homeX + 7 > w - 34 ? 12 : 3));
     ctx.fillStyle = '#ffe4a1';
     ctx.strokeStyle = '#293530';
     ctx.lineWidth = 2;
