@@ -25,6 +25,7 @@ const send = (body, extra = {}, headers = {}) => worker.fetch(new Request('https
 
 const ok = await send({ who: 'Ajja', text: 'How is the weather?', history: [{ me: 'hi', them: 'hello' }, { me: '', them: 'x' }] });
 assert.equal(ok.status, 200);
+assert.match(ok.headers.get('X-Chat-Version') ?? '', /^\d{4}-\d{2}-\d{2}\.\d+$/);
 assert.deepEqual(await ok.json(), { reply: 'Namaskara! Hot day.' });
 const { messages } = seen[0].input;
 assert.match(messages[0].content, /You are Ajja/);
@@ -35,6 +36,10 @@ assert.match(messages[0].content, /Trending searches today[^\n]*:\n- ipl auction
 assert.match(messages[0].content, /cricket scores[^\n]*:\n- India 250\/3 v Australia/);
 assert.match(messages[0].content, /Kannada script: reply in simple everyday Tulu/);
 assert.match(messages[0].content, /Tulu comedy and meme talk/);
+assert.match(messages[0].content, /This time, go for [a-z]/);
+assert.match(messages[0].content, /Yereg aavuye kiri kiri/);
+assert.match(messages[0].content, /no live traffic, bus or power-cut data/);
+assert.match(messages[0].content, /never reuse an opening, ending, joke or phrase/);
 assert.match(messages[0].content, /never claim to be, imitate or quote a real comedian/);
 assert.ok(asked.some((u) => u.includes('geo=IN&')) || asked.some((u) => u.endsWith('geo=IN')));
 assert.deepEqual(messages.slice(1).map((m) => m.role), ['user', 'assistant', 'user']);
