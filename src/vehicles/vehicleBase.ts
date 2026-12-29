@@ -19,6 +19,7 @@ export interface VehicleParams {
   coastDecel: number;
   handbrakeDecel: number;
   turnRate: number;
+  steerResponse?: number; // 1/s toward full lock; default 8.5
   wheelBaseRadius: number;
   chaseDistance: number;
   chaseHeight: number;
@@ -239,7 +240,7 @@ export abstract class VehicleBase {
 
     // Smooth steering angle
     const targetSteer = input.turn;
-    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8.5);
+    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * (p.steerResponse ?? 8.5));
 
     // Steering effectiveness scales naturally with speed (no spinning in place)
     const speedNorm = Math.min(1, Math.abs(this.speed) / 4.5);

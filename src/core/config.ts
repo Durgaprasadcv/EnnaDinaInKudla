@@ -52,7 +52,8 @@ export const CONFIG = {
     brakeDecel: 18,
     coastDecel: 4.8,
     handbrakeDecel: 24,
-    turnRate: 2.5,
+    turnRate: 3.4,      // ~4 m turning circle at 50 km/h (car: ~8.5 m)
+    steerResponse: 13,  // how fast the bars reach full lock (car uses the 8.5 default)
     maxLeanRad: 0.48,   // ~27.5 deg
     wheelBaseRadius: 0.85,
     chaseDistance: 4.6,

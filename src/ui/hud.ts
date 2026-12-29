@@ -13,7 +13,7 @@ const MODE_LABELS: Record<GameMode, string> = {
 
 const CONTROL_HINTS: Record<GameMode, string> = {
   SEATED_AT_DESK: 'E / Space: Stand up  •  Esc: Pause  •  R: Reset',
-  WALKING: 'WASD: Move  •  Shift: Sprint  •  Mouse: Orbit  •  E: Interact  •  T: Time  •  M: Sound  •  Esc: Pause',
+  WALKING: 'WASD: Move  •  Shift: Sprint  •  E: Interact  •  Esc: Pause (all keys)',
   DRIVING_CAR: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
   RIDING_BIKE: 'W/S: Gas/Brake  •  A/D: Steer  •  Space: Handbrake  •  C: Camera  •  H: Horn  •  E/F: Exit',
 };
