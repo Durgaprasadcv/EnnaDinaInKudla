@@ -50,6 +50,10 @@ assert.doesNotMatch(seen[1].input.messages[0].content.split('\n')[0], /"|\. Igno
 assert.equal(seen[1].input.messages.at(-1).content.length, 300);
 
 assert.equal((await send({ text: 'hi' }, {}, { Origin: 'https://evil.test' })).status, 403);
+const phone = { Origin: 'http://phone.test:4190' };
+assert.equal((await send({ text: 'hi' }, {}, phone)).status, 403);
+assert.equal((await send({ text: 'hi' }, { EXTRA_ORIGINS: 'http://other.test, http://phone.test:4190' }, phone)).status, 200);
+assert.equal((await send({ text: 'hi' }, {}, { Origin: '' })).status, 403);
 assert.equal((await send('not json')).status, 400);
 assert.equal((await send({ text: '   ' })).status, 400);
 assert.equal((await send({ text: 'a', history: 'x'.repeat(6000) })).status, 413);
