@@ -114,7 +114,9 @@ function bootstrap(map: MapWorld | null): void {
     camera.far = 700;
     camera.updateProjectionMatrix();
     scene.add(sun.target);
+    renderer.shadowMap.autoUpdate = false;
   }
+  let frame = 0;
   let edgeWarned = false;
   scene.add(neighborhood.group);
   scene.add(friend.group);
@@ -130,11 +132,16 @@ function bootstrap(map: MapWorld | null): void {
     ...world,
     solidColliders: [] as AABBCollider[],
   };
-  /** What is solid at a vehicle's own height. Redone every frame: map tiles come and go, and hills change the height. */
-  const refreshGround = (y: number): void => {
-    groundWorld.solidColliders = world.solidColliders.filter((box) => blocksBody(box, y));
+  /** The world within 45 m: enough for bodies, the camera and sight lines, among thousands of map buildings. */
+  const nearWorld = { ...world };
+  /** Redone every frame: map tiles come and go, and hills change which things are solid at a vehicle's height. */
+  const refreshNear = (x: number, z: number, vehicleY: number): void => {
+    const close = (box: AABBCollider): boolean => box.minX < x + 45 && box.maxX > x - 45 && box.minZ < z + 45 && box.maxZ > z - 45;
+    nearWorld.solidColliders = world.solidColliders.filter(close);
+    nearWorld.cameraBlockers = world.cameraBlockers.filter(close);
+    groundWorld.solidColliders = nearWorld.solidColliders.filter((box) => blocksBody(box, vehicleY)) as AABBCollider[];
   };
-  refreshGround(CONFIG.world.groundY);
+  refreshNear(0, 0, CONFIG.world.groundY);
 
   // Player & Interaction
   const { chairSeat, standSpot } = world.anchors;
@@ -604,7 +611,7 @@ function bootstrap(map: MapWorld | null): void {
         seaNear,
         glow > 0.5
       );
-      house.update(elapsed);
+      house.update(elapsed, mounted ? undefined : player.position);
       if (map) {
         map.update(here.x, here.z);
         // Keep the sharp shadow area around the player; whole metres stop the shadows from shimmering
@@ -628,7 +635,7 @@ function bootstrap(map: MapWorld | null): void {
       player.setHeldKeys(store.heldKeys);
 
       const activeVehicle = mounted;
-      refreshGround(activeVehicle ? activeVehicle.position.y : ride ? ride.position.y : CONFIG.world.groundY);
+      refreshNear(here.x, here.z, activeVehicle ? activeVehicle.position.y : ride ? ride.position.y : CONFIG.world.groundY);
       let prompt: string | null = null;
       let speedKmh = 0;
 
@@ -652,9 +659,9 @@ function bootstrap(map: MapWorld | null): void {
       } else if (modeSnapshot === 'WALKING') {
         updateRide(dt, false);
         const vehicleColliders = allVehicles.map((v) => v.getCollider());
-        player.updateWalking(dt, inputState, world, vehicleColliders, camera);
+        player.updateWalking(dt, inputState, nearWorld, vehicleColliders, camera);
 
-        const target = interaction.update(player.position, camera, !player.isTransitioning(), world.cameraBlockers);
+        const target = interaction.update(player.position, camera, !player.isTransitioning(), nearWorld.cameraBlockers);
         if (target) {
           prompt = target.getPrompt();
           if (chat.enabled && target.chatName) prompt += '  •  Enter — Chat';
@@ -678,7 +685,7 @@ function bootstrap(map: MapWorld | null): void {
           camera,
           store.cameraView,
           world.groundHeightAt,
-          world.cameraBlockers
+          nearWorld.cameraBlockers
         );
         for (const v of allVehicles) {
           if (v !== activeVehicle) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
@@ -777,6 +784,7 @@ function bootstrap(map: MapWorld | null): void {
       hasStarted
     );
 
+    if (map) renderer.shadowMap.needsUpdate = frame++ % 3 === 0; // thousands of buildings: redraw their shadows less often
     renderer.render(scene, camera);
   };
 

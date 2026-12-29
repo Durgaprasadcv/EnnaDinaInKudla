@@ -175,7 +175,7 @@ export class Hud {
     this.northEl.style.transform = `rotate(${yawDeg}deg)`;
     const credit = document.createElement('div');
     credit.className = 'map-credit';
-    credit.textContent = 'Map data © OpenStreetMap contributors';
+    credit.textContent = 'Map data © OpenStreetMap contributors. Buildings: VIDA, Google, Microsoft (ODbL)';
     this.pauseOverlayEl.querySelector('.pause-card')?.append(credit); // required by the map licence
   }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AABBCollider } from '../../core/types';
+import { buildFriendHouse } from './friendHouse';
 import { buildPlot, createCoconutPalm, type NeighborhoodBuildResult } from '../buildNeighborhood';
 import { keepMoving, mergeStatic } from '../mergeStatic';
 import { closedPath, thereAndBack } from '../path';
@@ -16,6 +17,36 @@ function turnedBox(id: string, x: number, y: number, z: number, w: number, d: nu
   return { id, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), minY: y - 2, maxY: y + h, poly };
 }
 
+/** Laterite walls and greenery along both sides of the home lane, like the real approach. */
+function buildLane(group: THREE.Group, colliders: AABBCollider[], map: MapWorld, [x0, z0, x1, z1]: readonly [number, number, number, number]): void {
+  const length = Math.hypot(x1 - x0, z1 - z0), [fx, fz] = [(x1 - x0) / length, (z1 - z0) / length];
+  const yaw = Math.atan2(fx, fz); // boxes run along local Z
+  const stone = new THREE.MeshStandardMaterial({ color: '#9a5a42', roughness: 0.95 });
+  const leaves = ['#3f7a3c', '#568f45', '#4c8a3f'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+  const bush = new THREE.DodecahedronGeometry(1, 0);
+  const piece = 3;
+  for (let d = 1.5; d + piece < length - 6; d += piece) { // open again where the lane meets the road
+    const mid = d + piece / 2, n = Math.round(d / piece);
+    for (const side of [-1, 1]) {
+      const at = (out: number): [number, number] => [x0 + fx * mid - fz * side * out, z0 + fz * mid + fx * side * out];
+      const [x, z] = at(2.75), y = map.heightAt(x, z) ?? 0, height = 1 + (n % 3) * 0.08;
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.36, height + 0.6, piece + 0.05), stone);
+      wall.position.set(x, y + height / 2 - 0.3, z);
+      wall.rotation.y = yaw;
+      wall.castShadow = wall.receiveShadow = true;
+      group.add(wall);
+      colliders.push({ ...turnedBox(`lane_${side}_${n}`, x, y, z, 0.36, piece, height, yaw) });
+      const r = 0.7 + ((n * 7 + side + 1) % 5) * 0.16, [bx, bz] = at(3.5 + r * 0.5);
+      const plant = new THREE.Mesh(bush, leaves[(n + side + 1) % 3]);
+      plant.position.set(bx, (map.heightAt(bx, bz) ?? 0) + r * 0.9, bz);
+      plant.scale.set(r, r * 1.35, r);
+      plant.rotation.y = n * 1.3;
+      plant.castShadow = true;
+      group.add(plant);
+    }
+  }
+}
+
 /** The home plot and the street life of the practice loop, laid along the real route from home to the friend. */
 export function buildMapStreet(map: MapWorld): NeighborhoodBuildResult {
   const group = new THREE.Group();
@@ -23,7 +54,21 @@ export function buildMapStreet(map: MapWorld): NeighborhoodBuildResult {
   const colliders: AABBCollider[] = [];
   buildPlot(group, colliders);
 
-  const { route, shops, stops, palms } = map.manifest.street;
+  const { route, shops, stops, palms, lane, friend } = map.manifest.street;
+  if (friend?.house) {
+    const [x, y, z, yaw] = friend.house;
+    const home = buildFriendHouse();
+    home.position.set(x, y, z);
+    home.rotation.y = yaw;
+    group.add(home);
+    const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+    const part = (id: string, lx: number, lz: number, w: number, d: number, h: number): void => {
+      colliders.push(turnedBox(id, x + lx * c + lz * s, y, z - lx * s + lz * c, w, d, h, yaw));
+    };
+    part('friend_house', 0.2, 0, 8.4, 9.2, 6.8);
+    part('friend_wall', -0.85, 7.5, 11.5, 0.5, 1.2);
+  }
+  if (lane) buildLane(group, colliders, map, lane);
   const none: NeighborhoodBuildResult = {
     group, colliders, cameraBlockers: colliders.map((c) => ({ ...c })), rickshaws: [], update: () => {},
     people: { interactables: [], notify: () => {}, addTalker: () => {}, update: () => {} },

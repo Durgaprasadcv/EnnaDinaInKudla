@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { AABBCollider } from '../../core/types';
 import { KUDLA_ROOFS, KUDLA_WALLS, pick } from '../kudlaPaint';
 
@@ -13,10 +12,11 @@ export interface MapManifest {
   tiles: string[];
   overview: Array<{ w: number; p: number[] }>; // [x, z, ...], main roads only, for the minimap
   street: {
+    lane: [x0: number, z0: number, x1: number, z1: number] | null; // private lane from the home gate to the road
     route: number[]; // x, y, z, ... every 6 m from the home gate to the friend; empty without one
     shops: number | null; // metres along the route with open roadside
     stops: number | null;
-    friend: { stand: [number, number, number]; car: [number, number, number]; yaw: number } | null;
+    friend: { house?: [x: number, y: number, z: number, yaw: number] | null; stand: [number, number, number]; car: [number, number, number]; yaw: number } | null;
     palms: Array<[x: number, y: number, z: number, height: number]>;
   };
 }
@@ -25,7 +25,7 @@ interface MapTileData {
   i: number;
   j: number;
   heights: number[]; // grid x grid, row by row from the tile's north-west corner
-  roads: Array<{ w: number; p: number[] }>; // [x, z, ...]
+  roads: Array<{ w: number; p: number[]; c?: 'lane' }>; // [x, z, ...]
   buildings: Array<{ h: number; y: number; p: number[] }>; // footprint [x, z, ...], base height y
   areas: Array<{ k: 'water' | 'sand'; y: number; p: number[] }>;
 }
@@ -187,12 +187,14 @@ export class MapWorld {
     // Roads: ribbons three points wide, laid onto the ground triangles
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
     for (const r of d.roads) {
-      const n = r.p.length / 2, c = r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
+      const n = r.p.length / 2, c = r.c === 'lane' ? CONCRETE : r.w <= 2.5 ? PATH : ASPHALT, start = pos.length / 3;
       for (let k = 0; k < n; k++) {
-        const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
+        // At the ends look one point further, as the last piece can be too short to show the direction
+        const a = Math.max(0, k === n - 1 ? k - 2 : k - 1), b = Math.min(n - 1, k === 0 ? 2 : k + 1);
         const dx = r.p[b * 2] - r.p[a * 2], dz = r.p[b * 2 + 1] - r.p[a * 2 + 1], len = Math.hypot(dx, dz) || 1;
+        const past = k === 0 ? -0.5 : k === n - 1 ? 0.5 : 0; // overlap the next stretch, which may be in another tile
         for (const across of [-0.5, 0, 0.5]) {
-          const x = r.p[k * 2] + (dz / len) * r.w * across, z = r.p[k * 2 + 1] - (dx / len) * r.w * across;
+          const x = r.p[k * 2] + (dx * past + dz * r.w * across) / len, z = r.p[k * 2 + 1] + (dz * past - dx * r.w * across) / len;
           pos.push(x, this.surface(d, x, z) + 0.1, z);
           col.push(c.r, c.g, c.b);
         }
@@ -212,40 +214,47 @@ export class MapWorld {
       group.add(mesh);
     }
 
-    // Buildings: extruded footprints in Kudla paint, tiled roofs on small houses, merged into one mesh
-    const parts: THREE.BufferGeometry[] = [];
+    // Buildings: walls in Kudla paint with a flat roof, all in one mesh. A tile can hold hundreds, so build it directly.
+    const at: number[] = [], nrm: number[] = [], paint: number[] = [];
     const wall = new THREE.Color(), roof = new THREE.Color();
+    const corner = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: THREE.Color): void => {
+      at.push(x, y, z);
+      nrm.push(nx, ny, nz);
+      paint.push(c.r, c.g, c.b);
+    };
     d.buildings.forEach((b, n) => {
-      const shape = new THREE.Shape();
-      for (let k = 0; k < b.p.length; k += 2) (k ? shape.lineTo : shape.moveTo).call(shape, b.p[k], -b.p[k + 1]);
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false });
-      geo.rotateX(-Math.PI / 2);
-      geo.translate(0, b.y, 0);
-      const seed = d.i * 7919 + d.j * 104729 + n;
-      const area = Math.abs(THREE.ShapeUtils.area(shape.getPoints()));
-      wall.set(pick(KUDLA_WALLS, seed));
-      roof.copy(area < 160 ? new THREE.Color(pick(KUDLA_ROOFS, seed)) : CONCRETE);
-      const nrm = geo.attributes.normal, colors: number[] = [];
-      for (let k = 0; k < nrm.count; k++) {
-        const c = nrm.getY(k) > 0.5 ? roof : wall;
-        colors.push(c.r, c.g, c.b);
-      }
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      parts.push(geo.index ? geo.toNonIndexed() : geo);
-
+      const ring: THREE.Vector2[] = [];
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (let k = 0; k < b.p.length; k += 2) {
+        ring.push(new THREE.Vector2(b.p[k], b.p[k + 1]));
         minX = Math.min(minX, b.p[k]); maxX = Math.max(maxX, b.p[k]);
         minZ = Math.min(minZ, b.p[k + 1]); maxZ = Math.max(maxZ, b.p[k + 1]);
       }
-      const box: AABBCollider = { id: `map_${d.id}_${n}`, minX, maxX, minZ, maxZ, minY: b.y - 0.5, maxY: b.y + b.h, poly: b.p };
+      const signed = THREE.ShapeUtils.area(ring), area = Math.abs(signed);
+      if (signed < 0) ring.reverse(); // one winding, so every wall faces outward
+      const seed = d.i * 7919 + d.j * 104729 + n;
+      wall.set(pick(KUDLA_WALLS, seed));
+      if (area < 160) roof.set(pick(KUDLA_ROOFS, seed));
+      else roof.copy(CONCRETE);
+      const top = b.y + b.h, foot = b.y - 0.5;
+      ring.forEach((p, k) => {
+        const q = ring[(k + 1) % ring.length], len = p.distanceTo(q) || 1;
+        const nx = (q.y - p.y) / len, nz = -(q.x - p.x) / len;
+        for (const [v, y] of [[p, foot], [p, top], [q, top], [p, foot], [q, top], [q, foot]] as const) corner(v.x, y, v.y, nx, 0, nz, wall);
+      });
+      for (const face of THREE.ShapeUtils.triangulateShape(ring, [])) for (const k of [face[2], face[1], face[0]]) corner(ring[k].x, top, ring[k].y, 0, 1, 0, roof);
+
+      const box: AABBCollider = { id: `map_${d.id}_${n}`, minX, maxX, minZ, maxZ, minY: foot, maxY: top, poly: b.p };
       colliders.push(box);
       // ponytail: the camera ray only knows boxes, so only box-like buildings block it; polygon camera rays if clipping shows
       if (area / ((maxX - minX) * (maxZ - minZ)) > 0.7) blockers.push(box);
     });
-    if (parts.length) {
-      const mesh = new THREE.Mesh(mergeGeometries(parts), buildingMat);
-      parts.forEach((p) => p.dispose());
+    if (at.length) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(paint, 3));
+      const mesh = new THREE.Mesh(geometry, buildingMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
