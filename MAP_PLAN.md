@@ -45,7 +45,7 @@ game: src/world/map/ ── loads manifest ─────┘── streams tile
 | --- | --- | --- |
 | **P1 — Home core** | 1 km radius (about 13 tiles) | You can drive out of the real courtyard, down your real lane, onto the nearby main roads and back home. Buildings, hills and the edge wall all work. Steady 60 fps on the owner's PC. |
 | **P2 — City** | the full 10 km radius | Tiles stream without visible pauses while driving at top speed. The minimap shows the whole area. |
-| **P3 — Landmarks** | places the owner names | Each landmark is hand-modelled and labelled on the minimap. |
+| **P3 — Landmarks** | places the owner names | Each landmark is hand-modelled and labelled on the minimap. First two, chosen by the owner: **the temple near home** and **the beach near home**. Their names and positions stay in the local-only `reference/README.md`; in code they are just `temple` and `beach`. |
 | **P4 — Life on real roads** | — | Autos and pedestrians follow the real road network instead of the old loop. |
 
 P1 locks the tile format, the streaming, slopes and collision on a small area before scaling up. It is the same code as P2, just with more tiles.
