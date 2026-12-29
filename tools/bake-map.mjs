@@ -533,7 +533,9 @@ const street = {
 };
 rmSync(`${OUT}/tiles`, { recursive: true, force: true });
 renameSync(NEXT, `${OUT}/tiles`);
-writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, tiles: ids, overview, street }));
+// Sea level in game heights: the elevation data includes the sea floor, so the game fills everything below it with sea
+const seaLevel = Math.round(-home * 100) / 100;
+writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, seaLevel, tiles: ids, overview, street }));
 const count = (k) => [...tiles.values()].reduce((s, t) => s + t[k].length, 0);
 console.log(`Baked ${ids.length} tiles: ${count('roads')} road runs, ${count('buildings')} buildings, ${count('areas')} areas.`);
 console.log(`Planted ${planted} trees.`);

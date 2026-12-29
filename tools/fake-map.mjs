@@ -16,7 +16,8 @@ writeFileSync(`${RAW}/FAKE`, '');
 const radiusM = cfg.radiusKm * 1000;
 const { toLatLon } = projector(cfg);
 const geom = (pts) => pts.map(([x, z]) => { const [lat, lon] = toLatLon(x, z); return { lat, lon }; });
-const hill = (x, z) => 40 + 18 * Math.sin(x / 140) * Math.cos(z / 170) + 0.02 * x; // metres above sea level
+// metres above sea level; the west edge slopes down under the sea, so the coast and its bridges get tested too
+const hill = (x, z) => 40 + 18 * Math.sin(x / 140) * Math.cos(z / 170) + 0.02 * x - (x < -450 ? (-450 - x) * 0.35 : 0);
 
 // Streets every 80 m, a lane leaving home to the south, houses between the streets
 let id = 1;

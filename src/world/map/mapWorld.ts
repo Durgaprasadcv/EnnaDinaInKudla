@@ -8,6 +8,7 @@ import { BAYS, STOREY, TREE_KINDS, houseMaterial, luck, treeGeometries } from '.
 export interface MapManifest {
   version: 2;
   yawDeg?: number; // how far the map is turned to fit the house; 0 has the gate facing south
+  seaLevel?: number; // sea level in game heights (home is 0); ground below it is sea. Missing in older bakes
   tileSize: number;
   grid: number;
   radiusM: number;
@@ -37,8 +38,12 @@ interface LoadedTile {
   group: THREE.Group;
   colliders: AABBCollider[];
   blockers: AABBCollider[];
+  /** 2 m cells under a road, only for tiles that reach below sea level: those roads are bridges. */
+  roadMask: Uint8Array | null;
 }
 
+const MASK_CELL = 2;
+const DECK = 0.35; // bridge decks and drivable shore sit this far above the water
 const KEEP = 2; // tiles further than this (in tiles) from the player are unloaded
 const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: surfaceGrain(1, 1, 48) });
 const shoulderMat = new THREE.MeshStandardMaterial({ color: '#8f7353', roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
@@ -48,6 +53,7 @@ const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 
 const treeShapes = treeGeometries(); // shared by every tile, so never disposed
 const WHITE = new THREE.Color('#ffffff');
 const COLOR = new THREE.Color(); // scratch
+const seaMat = new THREE.MeshStandardMaterial({ color: '#1f6f93', roughness: 0.2, metalness: 0.15 });
 const areaMats = {
   water: new THREE.MeshStandardMaterial({ color: '#2b82a8', roughness: 0.25, metalness: 0.1 }),
   sand: new THREE.MeshStandardMaterial({ color: '#e3cf9a', roughness: 1 }),
@@ -88,6 +94,13 @@ export class MapWorld {
   constructor(readonly manifest: MapManifest) {
     this.group.name = 'real_map';
     this.known = new Set(manifest.tiles);
+    if (manifest.seaLevel !== undefined) {
+      // One sheet of sea at sea level over the whole map: the land rises above it, the coast and river mouths dip under
+      const sea = new THREE.Mesh(new THREE.CircleGeometry(manifest.radiusM, 96).rotateX(-Math.PI / 2), seaMat);
+      sea.position.y = manifest.seaLevel + 0.15;
+      sea.name = 'sea';
+      this.group.add(sea);
+    }
   }
 
   attach(solid: AABBCollider[], blockers: AABBCollider[]): void {
@@ -105,8 +118,44 @@ export class MapWorld {
     if (Math.hypot(x, z) > radiusM) return null;
     const i = Math.floor(x / s), j = Math.floor(z / s);
     const tile = this.loaded.get(`${i}_${j}`);
-    return tile ? this.surface(tile.data, x, z) : null;
+    if (!tile) return null;
+    const h = this.surface(tile.data, x, z);
+    const sea = this.manifest.seaLevel;
+    if (sea === undefined || h > sea + DECK) return h;
+    // Below the water: a road there is a bridge you can drive on; anywhere else is sea, an edge like the map's
+    if (!tile.roadMask) return null;
+    const n = s / MASK_CELL, a = Math.floor((x - i * s) / MASK_CELL), b = Math.floor((z - j * s) / MASK_CELL);
+    return tile.roadMask[Math.min(n - 1, b) * n + Math.min(n - 1, a)] ? sea + DECK : null;
   };
+
+  /** Road height: the ground, or a bridge deck just above the water where the ground is under the sea. */
+  private deck(d: MapTileData, x: number, z: number): number {
+    const h = this.surface(d, x, z), sea = this.manifest.seaLevel;
+    return sea === undefined ? h : Math.max(h, sea + DECK);
+  }
+
+  /** Mark the 2 m cells a tile's roads cover, if any of its ground lies below sea level. */
+  private roadMaskFor(d: MapTileData): Uint8Array | null {
+    const sea = this.manifest.seaLevel, s = this.manifest.tileSize;
+    if (sea === undefined || !d.heights.some((h) => h < sea + DECK)) return null;
+    const n = s / MASK_CELL, mask = new Uint8Array(n * n);
+    for (const r of d.roads) {
+      const reach = Math.ceil((r.w / 2 + 0.6) / MASK_CELL);
+      for (let k = 1; k < r.p.length / 2; k++) {
+        const ax = r.p[k * 2 - 2], az = r.p[k * 2 - 1], bx = r.p[k * 2], bz = r.p[k * 2 + 1];
+        const steps = Math.ceil(Math.hypot(bx - ax, bz - az));
+        for (let t = 0; t <= steps; t++) {
+          const ca = Math.floor((ax + ((bx - ax) * t) / steps - d.i * s) / MASK_CELL);
+          const cb = Math.floor((az + ((bz - az) * t) / steps - d.j * s) / MASK_CELL);
+          for (let u = -reach; u <= reach; u++) for (let v = -reach; v <= reach; v++) {
+            const A = ca + u, B = cb + v;
+            if (A >= 0 && B >= 0 && A < n && B < n) mask[B * n + A] = 1;
+          }
+        }
+      }
+    }
+    return mask;
+  }
 
   /** Height of a tile's ground, on the same triangles it is drawn with. Points just outside use its edge. */
   private surface(d: MapTileData, x: number, z: number): number {
@@ -239,7 +288,7 @@ export class MapWorld {
         const past = k === 0 ? -0.5 : k === n - 1 ? 0.5 : 0; // overlap the next stretch, which may be in another tile
         for (const across of [-0.5, 0, 0.5]) {
           const x = r.p[k * 2] + (dx * past + dz * r.w * across) / len, z = r.p[k * 2 + 1] + (dz * past - dx * r.w * across) / len;
-          pos.push(x, this.surface(d, x, z) + 0.1, z);
+          pos.push(x, this.deck(d, x, z) + 0.1, z);
           const worn = across === 0 ? 0.96 : 1.08;
           col.push(c.r * worn, c.g * worn, c.b * worn);
           roadUV.push(x / 4, z / 4);
@@ -427,6 +476,6 @@ export class MapWorld {
       group.add(mesh);
     }
 
-    return { data: d, group, colliders, blockers };
+    return { data: d, group, colliders, blockers, roadMask: this.roadMaskFor(d) };
   }
 }
