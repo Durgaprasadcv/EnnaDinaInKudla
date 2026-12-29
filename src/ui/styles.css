@@ -223,16 +223,15 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(8, 15, 22, 0.48);
+  background: radial-gradient(ellipse at 50% 40%, #10242b55, #080f16bc);
   backdrop-filter: blur(4px);
-  cursor: pointer;
 }
 
 .pause-card {
   background: rgba(14, 23, 32, 0.92);
   border: 1px solid rgba(255, 210, 125, 0.45);
-  border-radius: 16px;
-  padding: 26px 32px;
+  border-radius: 20px;
+  padding: clamp(18px, 4vw, 28px);
   text-align: center;
   max-width: 400px;
   width: calc(100% - 32px);
@@ -242,7 +241,7 @@ body {
 }
 
 .pause-title {
-  font-size: 22px;
+  font-size: clamp(26px, 5vw, 34px);
   font-weight: 800;
   color: #ffd27d;
   letter-spacing: 0.03em;
@@ -354,18 +353,68 @@ body {
   font-size: 12px;
   color: #c9d5e0;
 }
-.how-to-title {
-  font-weight: 700;
-  color: #ffd27d;
-  margin-bottom: 6px;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
 .how-to-steps {
-  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin-bottom: 12px;
+  counter-reset: intro-step;
+}
+.how-to-steps li {
+  position: relative;
+  padding: 10px 12px 10px 43px;
+  border: 1px solid #f4e7ca25;
+  border-radius: 10px;
+  background: #182b32;
+  line-height: 1.45;
+  counter-increment: intro-step;
+}
+.how-to-steps li::before {
+  content: counter(intro-step);
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #f1cb83;
+  color: #1c292b;
+  font-weight: 800;
+}
+.how-to-steps strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #fff2d9;
+  font-size: 13px;
+}
+.pause-details {
+  border-top: 1px solid #f4e7ca28;
+}
+.pause-details summary {
+  padding: 11px 2px;
+  color: #f6e0b4;
+  font-weight: 650;
+  cursor: pointer;
+}
+.pause-details p {
+  padding: 0 2px 12px;
   line-height: 1.55;
-  margin-bottom: 10px;
+}
+.pause-details .key-grid {
+  padding: 0 2px 12px;
+}
+.how-to-steps kbd,
+.pause-details p kbd {
+  font: inherit;
+  font-weight: 750;
+  color: #fff2d9;
+}
+.pause-cta:focus-visible,
+.pause-details summary:focus-visible {
+  outline: 2px solid #fff2d9;
+  outline-offset: 3px;
 }
 .how-to b.car { color: #ff7a6e; }
 .how-to b.bike { color: #6db8ff; }

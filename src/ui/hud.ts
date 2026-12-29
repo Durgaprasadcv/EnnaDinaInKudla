@@ -99,19 +99,19 @@ export class Hud {
         <div class="cam-label" id="hud-cam-label">Chase Cam [C]</div>
       </div>
 
-      <div class="pause-overlay" id="hud-pause-overlay">
+      <div class="pause-overlay" id="hud-pause-overlay" role="dialog" aria-modal="true" aria-labelledby="hud-pause-title">
         <div class="pause-card">
-          <div class="pause-title">Enna Dina In Kudla</div>
-          <div class="pause-subtitle" id="hud-pause-subtitle">Click to start at your computer desk</div>
-          <button type="button" class="pause-cta" id="hud-pause-cta">Click to Play</button>
+          <h1 class="pause-title" id="hud-pause-title">Enna Dina In Kudla</h1>
+          <div class="pause-subtitle" id="hud-pause-subtitle">Start at your desk and take a drive around Kudla.</div>
+          <button type="button" class="pause-cta" id="hud-pause-cta">Play</button>
           <div class="how-to">
-            <div class="how-to-title">How to play</div>
             <ol class="how-to-steps">
-              <li>Press <b>E</b> to stand. Aim at the <b class="car">Jimny</b> or <b class="bike">scooter</b> key on your desk and press <b>E</b> to pick it up. You can take both.</li>
-              <li>Follow the guide marker down the terrace stairs to the courtyard. Press <b>E</b> by a vehicle you have keys for.</li>
-              <li>Drive to the green <b class="friend">Friend</b> marker. Stop, get out, then walk up to your friend and press <b>E</b> to borrow the XEV 9S.</li>
-              <li>To return the keys, park the XEV 9S and talk to your friend again.</li>
+              <li><strong>Get up</strong><span>Press <kbd>E</kbd> to stand from your desk.</span></li>
+              <li><strong>Take your keys</strong><span>Aim and press <kbd>E</kbd> to pick up the <b class="car">Jimny</b> or <b class="bike">scooter</b> key. Take both to swap outside.</span></li>
+              <li><strong>Head downstairs</strong><span>Follow the guide to the courtyard. Press <kbd>E</kbd> by a vehicle to get in.</span></li>
             </ol>
+            <details class="pause-details">
+              <summary>Controls</summary>
             <div class="key-grid">
               <kbd>W A S D</kbd><span>Walk / drive</span>
               <kbd>Mouse</kbd><span>Look around</span>
@@ -125,7 +125,12 @@ export class Hud {
               <kbd>M</kbd><span>Sound on / off</span>
               <kbd>Esc</kbd><span>Pause</span>
               <kbd>R</kbd><span>Back to desk</span>
-            </div>
+              </div>
+            </details>
+            <details class="pause-details">
+              <summary>Visit a friend</summary>
+              <p>Follow the green <b class="friend">Friend</b> marker. Park, get out, and press <kbd>E</kbd> at your friend to borrow the XEV 9S. Talk to your friend again to return the key.</p>
+            </details>
           </div>
         </div>
       </div>
@@ -150,11 +155,11 @@ export class Hud {
     const mini = root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = mini.getContext('2d')!;
 
-    // Let Space activate the button instead of reaching the gameplay keyboard handler.
-    this.pauseCtaEl.addEventListener('keydown', (event) => {
+    // Keep native keyboard controls on the button and expandable help.
+    this.pauseOverlayEl.addEventListener('keydown', (event) => {
       if (event.code === 'Space') event.stopPropagation();
     });
-    this.pauseOverlayEl.addEventListener('click', (event) => {
+    this.pauseCtaEl.addEventListener('click', (event) => {
       event.stopPropagation();
       onResumeClick();
     });
@@ -192,12 +197,14 @@ export class Hud {
     }
 
     // Pause / Click-to-play overlay
+    const wasPaused = !this.pauseOverlayEl.classList.contains('hidden');
     this.pauseOverlayEl.classList.toggle('hidden', !snapshot.paused);
+    if (snapshot.paused && !wasPaused) this.pauseCtaEl.focus({ preventScroll: true });
     if (snapshot.paused) {
       this.pauseSubtitleEl.textContent = hasStarted
         ? `Paused — ${MODE_LABELS[snapshot.mode]}`
-        : 'Click to start at your computer desk';
-      this.pauseCtaEl.textContent = hasStarted ? 'Click to Resume' : 'Click to Play';
+        : 'Start at your desk and take a drive around Kudla.';
+      this.pauseCtaEl.textContent = hasStarted ? 'Resume' : 'Play';
     }
 
     // Subtle drag-to-look hint tucked under top-left card (never over the character)
