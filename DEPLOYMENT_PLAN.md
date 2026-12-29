@@ -21,3 +21,21 @@ Keep the desk opening, the courtyard arrival, the feel of the Jimny and scooter,
 Use the host-provided URL first. Add a custom domain later if the owner wants one. Publish after the owner approves the audience, visual masking, and release commit.
 
 [Vite static deployment guide](https://vite.dev/guide/static-deploy)
+
+## Invite-only full-map site (owner's choice, 29 Dec 2026)
+
+The full 10 km map is centred on the owner's home, so it is published only behind a login. The public site keeps the
+map-free build.
+
+| Site | Build | Who can open it |
+| --- | --- | --- |
+| `enna-dina-in-kudla.pages.dev` | `npm run build` (no map) | Anyone with the link |
+| `enna-dina-in-kudla-full.pages.dev` | `npm run build:full` (adds the baked map tiles, never the raw downloads) | Only emails on the Cloudflare Access list |
+
+Rules:
+- Set up the Access login before the full map is ever uploaded: first publish the map-free build to the `-full`
+  project, protect it, check that a private browser window gets the login page, then publish `build:full`.
+- Protect both `enna-dina-in-kudla-full.pages.dev` and `*.enna-dina-in-kudla-full.pages.dev` (every upload also gets its
+  own preview address).
+- `npm run build` always empties `dist/`, so run it right before publishing the public site; never publish a
+  `build:full` output there.
