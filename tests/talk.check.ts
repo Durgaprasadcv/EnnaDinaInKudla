@@ -1,5 +1,5 @@
 // Run with `npm run check:talk`. Every phrase has Kannada letters, and every opening line has something to answer.
-import { GOODBYE, GREETINGS, kannada, repliesTo, type Line, type Reply } from '../src/world/talk';
+import { GOODBYE, GREETINGS, repliesTo, scriptWord, type Line, type Reply } from '../src/world/talk';
 import { buildPeople } from '../src/world/people';
 import * as THREE from 'three';
 
@@ -18,9 +18,9 @@ for (const [line, replies] of said) {
   if (replies.length < 3) throw new Error(`${line[0]}: only ${replies.length} replies`);
   if (new Set(replies.map((r) => r.you[0])).size !== replies.length) throw new Error(`${line[0]}: the same reply twice`);
   for (const [tulu, english] of [line, ...[...replies, GOODBYE].flatMap((r) => [r.you, r.them])]) {
-    if (!kannada(tulu)) throw new Error(`No Kannada letters for: ${tulu}`);
+    for (const word of tulu.match(/[a-z]+/gi) ?? []) if (!scriptWord(word)) throw new Error(`No Kannada letters for: ${word}`);
     if (!/[.!?]$/.test(english)) throw new Error(`Unfinished English: ${english}`);
   }
 }
-if (kannada('What a hot day')) throw new Error('English is not Tulu');
+if (scriptWord('weather')) throw new Error('English is not Tulu');
 console.log(`talk check ok, ${said.length} openings`);
