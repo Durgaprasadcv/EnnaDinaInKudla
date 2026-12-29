@@ -35,3 +35,5 @@
 body.touch .chat-choices button::before { content: none; }
 .chat-choices button:focus-visible, .chat-choices button:hover { border-color: #ffd27d; }
 .chat-choices + .chat-row { margin-top: 8px; }
+/* On a phone held sideways, scroll rather than run off the top */
+.chat-box { max-height: calc(100dvh - 24px); overflow-y: auto; }
