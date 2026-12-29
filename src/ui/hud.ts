@@ -1,4 +1,4 @@
-import type { FloorRect, GameMode, HudSnapshot } from '../core/types';
+import type { Anchor, FloorRect, GameMode, HudSnapshot } from '../core/types';
 import { CONFIG } from '../core/config';
 
 const MODE_LABELS: Record<GameMode, string> = {
@@ -21,6 +21,8 @@ export class Hud {
   private keyTextEl: HTMLElement;
   private lookHintEl: HTMLElement;
   private promptEl: HTMLElement;
+  private objectiveEl: HTMLElement;
+  private reticleEl: HTMLElement;
   private noticeEl: HTMLElement;
   private controlsEl: HTMLElement;
   private speedCardEl: HTMLElement;
@@ -30,14 +32,13 @@ export class Hud {
   private pauseSubtitleEl: HTMLElement;
   private pauseCtaEl: HTMLElement;
   private minimapCtx: CanvasRenderingContext2D;
-  private clockEl: HTMLElement;
-  private speedFillEl: HTMLElement;
   private minimapSpan = 165;
 
   constructor(
     root: HTMLElement,
     onResumeClick: () => void,
-    private readonly houseRects: readonly FloorRect[]
+    private readonly houseRects: readonly FloorRect[],
+    private readonly home: Anchor
   ) {
     root.innerHTML = `
       <div class="hud-top-left">
@@ -49,7 +50,6 @@ export class Hud {
               <span class="key-dot" id="hud-key-dot"></span>
               <span id="hud-key-text">No Keys</span>
             </span>
-            <span class="badge" id="hud-clock"></span>
           </div>
         </div>
         <div class="look-hint hidden" id="hud-look-hint">Drag to look (mouse unlocked)</div>
@@ -65,7 +65,9 @@ export class Hud {
         </div>
       </div>
 
+      <div class="aim-reticle hidden" id="hud-reticle" aria-hidden="true"></div>
       <div class="hud-center-bottom">
+        <div class="opening-objective hidden" id="hud-objective"></div>
         <div class="prompt-pill hidden" id="hud-prompt"></div>
       </div>
 
@@ -76,7 +78,6 @@ export class Hud {
           <span class="speed-value" id="hud-speed">0</span>
           <span class="speed-unit">km/h</span>
         </div>
-        <div class="speed-bar"><div class="speed-fill" id="hud-speed-fill"></div></div>
         <div class="cam-label" id="hud-cam-label">Chase Cam [C]</div>
       </div>
 
@@ -87,7 +88,7 @@ export class Hud {
           <div class="pause-cta" id="hud-pause-cta">Click to Play</div>
           <div class="pause-keys">
             E / Space: Stand up &nbsp;•&nbsp; WASD: Walk / Drive &nbsp;•&nbsp; E: Keys / Vehicle<br />
-            C: Camera view &nbsp;•&nbsp; M: Sound on/off &nbsp;•&nbsp; Esc: Pause &nbsp;•&nbsp; R: Reset to desk
+            C: Camera view &nbsp;•&nbsp; Esc: Pause &nbsp;•&nbsp; R: Reset to desk
           </div>
         </div>
       </div>
@@ -98,6 +99,8 @@ export class Hud {
     this.keyTextEl = root.querySelector('#hud-key-text')!;
     this.lookHintEl = root.querySelector('#hud-look-hint')!;
     this.promptEl = root.querySelector('#hud-prompt')!;
+    this.objectiveEl = root.querySelector('#hud-objective')!;
+    this.reticleEl = root.querySelector('#hud-reticle')!;
     this.noticeEl = root.querySelector('#hud-notice')!;
     this.controlsEl = root.querySelector('#hud-controls')!;
     this.speedCardEl = root.querySelector('#hud-speed-card')!;
@@ -106,8 +109,6 @@ export class Hud {
     this.pauseOverlayEl = root.querySelector('#hud-pause-overlay')!;
     this.pauseSubtitleEl = root.querySelector('#hud-pause-subtitle')!;
     this.pauseCtaEl = root.querySelector('#hud-pause-cta')!;
-    this.clockEl = root.querySelector('#hud-clock')!;
-    this.speedFillEl = root.querySelector('#hud-speed-fill')!;
     const mini = root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = mini.getContext('2d')!;
 
@@ -148,6 +149,19 @@ export class Hud {
       (snapshot.mode === 'WALKING' || snapshot.mode === 'SEATED_AT_DESK');
     this.lookHintEl.classList.toggle('hidden', !showDragHint);
 
+    const walking = !snapshot.paused && snapshot.mode === 'WALKING';
+    const mounted = !snapshot.paused &&
+      (snapshot.mode === 'DRIVING_CAR' || snapshot.mode === 'RIDING_BIKE');
+    const [homeX, , homeZ] = this.home.pos;
+    const atHome = Math.hypot(snapshot.playerX - homeX, snapshot.playerZ - homeZ) < 10;
+    this.reticleEl.classList.toggle('hidden', !walking);
+    this.objectiveEl.classList.toggle('hidden', !mounted && (!walking || Boolean(snapshot.prompt)));
+    this.objectiveEl.textContent = mounted
+      ? atHome ? 'Home driveway · Park and exit to swap vehicles' : 'Follow the loop · Home is marked on the minimap'
+      : snapshot.heldKey
+      ? snapshot.heldKey === 'car' ? 'Head outside to the car' : 'Head outside to the bike'
+      : 'Find the key rack by the front door';
+
     if (!snapshot.paused && snapshot.prompt) {
       this.promptEl.textContent = snapshot.prompt;
       this.promptEl.classList.remove('hidden');
@@ -166,18 +180,11 @@ export class Hud {
     this.speedCardEl.classList.toggle('hidden', !driving);
     if (driving) {
       this.speedValueEl.textContent = String(Math.round(snapshot.speedKmh));
-      const top = (snapshot.mode === 'DRIVING_CAR' ? CONFIG.car.maxSpeed : CONFIG.bike.maxSpeed) * 3.6;
-      this.speedFillEl.style.width = `${Math.min(100, (snapshot.speedKmh / top) * 100)}%`;
       this.camLabelEl.textContent =
         snapshot.cameraView === 'chase' ? 'Chase Cam [C]' : 'First-Person [C]';
     }
 
     this.drawMinimap(snapshot);
-  }
-
-  setClock(text: string, muted: boolean): void {
-    const label = muted ? `${text}  🔇` : text;
-    if (this.clockEl.textContent !== label) this.clockEl.textContent = label;
   }
 
   private drawMinimap(data: HudSnapshot): void {
@@ -237,6 +244,20 @@ export class Hud {
     for (const r of rects) {
       ctx.fillRect(toX(r.minX), toY(r.minZ), toX(r.maxX) - toX(r.minX), toY(r.maxZ) - toY(r.minZ));
     }
+
+    // Mark the entrance so both vehicles can find the same driveway.
+    const homeX = toX(this.home.pos[0]);
+    const homeY = toY(this.home.pos[2]);
+    ctx.fillStyle = '#ffe4a1';
+    ctx.strokeStyle = '#293530';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(homeX, homeY, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = 'bold 9px system-ui';
+    ctx.strokeText('HOME', homeX + 7, homeY + 3);
+    ctx.fillText('HOME', homeX + 7, homeY + 3);
 
     // Car dot (red)
     ctx.fillStyle = '#ef473a';

@@ -203,6 +203,7 @@ function buildWallWithOpenings(
       );
       pane.position.set(cx, cy, cz);
       pane.rotation.y = yaw;
+      pane.name = 'window'; // glows at night (core/timeOfDay.ts)
       group.add(pane);
 
       // Center mullion

@@ -102,8 +102,8 @@ function createNeighborHouse(
 
   // Door & windows accent
   addSimpleBox(g, 1.3, 2.0, 0.08, 0, 1.0, d / 2 + 0.02, '#69432a', { castShadow: false });
-  addSimpleBox(g, 1.1, 1.0, 0.08, -w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false });
-  addSimpleBox(g, 1.1, 1.0, 0.08, w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false });
+  addSimpleBox(g, 1.1, 1.0, 0.08, -w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false }).name = 'window';
+  addSimpleBox(g, 1.1, 1.0, 0.08, w * 0.28, 1.6, d / 2 + 0.02, '#8ac6ea', { castShadow: false }).name = 'window';
 
   return g;
 }

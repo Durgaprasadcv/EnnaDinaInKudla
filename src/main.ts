@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import './ui/styles.css';
 import { GameStore } from './core/events';
+import { CONFIG } from './core/config';
+import { GameAudio } from './core/audio';
+import { TIME_OF_DAY, TIME_ORDER, applyTimeOfDay } from './core/timeOfDay';
 import { InputManager } from './core/input';
 import type { AABBCollider, InputState, VehicleId } from './core/types';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
@@ -12,8 +15,6 @@ import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
-import { DayCycle } from './world/timeOfDay';
-import { AmbientAudio } from './audio/ambientAudio';
 
 declare global {
   interface Window {
@@ -24,7 +25,6 @@ declare global {
       bike: BikeController;
       keysManager: KeysManager;
       interaction: InteractionSystem;
-      dayCycle: DayCycle;
     };
   }
 }
@@ -68,15 +68,16 @@ function bootstrap(): void {
   sun.shadow.camera.bottom = -58;
   sun.shadow.bias = -0.0005;
   scene.add(sun);
-  const dayCycle = new DayCycle(scene, sun, hemi);
-  const audio = new AmbientAudio();
 
   // Core systems
   const store = new GameStore();
   let hasStarted = false;
+  const audio = new GameAudio();
+  let timeIndex = TIME_ORDER.indexOf('noon');
 
   const pauseGame = (): void => {
     store.setPaused(true);
+    audio.pause();
     input.clearAll();
     input.exitPointerLock();
   };
@@ -90,8 +91,8 @@ function bootstrap(): void {
   const resumeGame = (): void => {
     hasStarted = true;
     store.setPaused(false);
-    audio.start(); // needs this click as the user gesture
     input.clearAll();
+    audio.start(); // needs this click as the user gesture
     // Request pointer lock if possible; if refused, click-and-drag fallback still works.
     input.requestPointerLock();
   };
@@ -100,7 +101,9 @@ function bootstrap(): void {
   const { house, neighborhood, snapshot: world } = buildWorld(DEFAULT_HOUSE_LAYOUT);
   scene.add(neighborhood.group);
   scene.add(house.group);
-  const hud = new Hud(hudRoot, resumeGame, world.indoorRects);
+  const lights = { scene, sun, hemi, renderer };
+  applyTimeOfDay(TIME_ORDER[timeIndex], lights);
+  const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
 
   // Player & Interaction
   const player = new PlayerController(
@@ -124,7 +127,7 @@ function bootstrap(): void {
   scene.add(car.group);
   scene.add(bike.group);
 
-  // Headlight beams that switch on as the light fades
+  // Headlight beams, as bright as the time of day's night glow
   const headlights = [car, bike].map((v) => {
     const beam = new THREE.SpotLight('#fff3d0', 0, 38, 0.55, 0.5, 1.2);
     beam.position.set(0, 1.0, -1.9);
@@ -132,6 +135,10 @@ function bootstrap(): void {
     v.group.add(beam, beam.target);
     return beam;
   });
+  const setHeadlights = (): void => {
+    for (const beam of headlights) beam.intensity = TIME_OF_DAY[TIME_ORDER[timeIndex]].glow * 60;
+  };
+  setHeadlights();
 
   // Register chair interactable (sit back down)
   interaction.register({
@@ -193,7 +200,7 @@ function bootstrap(): void {
 
   // Dev-only automated QA handle (stripped in production builds)
   if (import.meta.env.DEV) {
-    window.__game = { store, player, car, bike, keysManager, interaction, dayCycle };
+    window.__game = { store, player, car, bike, keysManager, interaction };
   }
 
   const idleInput: InputState = {
@@ -206,6 +213,9 @@ function bootstrap(): void {
     exitPressed: false,
     cameraTogglePressed: false,
     resetPressed: false,
+    timeCyclePressed: false,
+    mutePressed: false,
+    hornPressed: false,
     lookDeltaX: 0,
     lookDeltaY: 0,
     pointerLocked: false,
@@ -268,12 +278,32 @@ function bootstrap(): void {
     if (inputState.resetPressed) {
       resetAll();
     }
+    // Mute (M) also works while paused
+    if (inputState.mutePressed) {
+      store.showNotice(audio.toggleMute() ? 'Sound off (M)' : 'Sound on (M)');
+    }
 
     if (!store.paused) {
       elapsed += dt;
       store.tick(dt);
-      dayCycle.update(dt);
-      for (const beam of headlights) beam.intensity = (1 - dayCycle.daylight) * 60;
+
+      if (inputState.timeCyclePressed) {
+        timeIndex = (timeIndex + 1) % TIME_ORDER.length;
+        applyTimeOfDay(TIME_ORDER[timeIndex], lights);
+        setHeadlights();
+        store.showNotice(`${TIME_OF_DAY[TIME_ORDER[timeIndex]].label} (T for next)`);
+      }
+
+      const mounted = modeSnapshot === 'DRIVING_CAR' ? car : modeSnapshot === 'RIDING_BIKE' ? bike : null;
+      if (mounted && inputState.hornPressed) audio.horn(mounted.id);
+      const here = mounted ? mounted.position : player.position;
+      const seaNear = Math.min(1, Math.max(0, 1 - (here.x - CONFIG.world.oceanEdgeX) / 45));
+      audio.update(
+        mounted ? mounted.id : null,
+        mounted ? Math.min(1, Math.abs(mounted.speed) / CONFIG[mounted.id].maxSpeed) : 0,
+        seaNear,
+        TIME_ORDER[timeIndex] === 'night'
+      );
       house.update(elapsed);
       neighborhood.update(elapsed);
       keysManager.update(elapsed);
@@ -305,7 +335,7 @@ function bootstrap(): void {
         const vehicleColliders = [car.getCollider(), bike.getCollider()];
         player.updateWalking(dt, inputState, world, vehicleColliders, camera);
 
-        const target = interaction.update(player.position, camera, !player.isTransitioning());
+        const target = interaction.update(player.position, camera, !player.isTransitioning(), world.cameraBlockers);
         if (target) {
           prompt = target.getPrompt();
           if (inputState.interactPressed && !player.isTransitioning()) {
@@ -328,7 +358,8 @@ function bootstrap(): void {
           driveColliders,
           camera,
           store.cameraView,
-          world.groundHeightAt
+          world.groundHeightAt,
+          world.cameraBlockers
         );
         const other = activeVehicle.id === 'car' ? bike : car;
         other.update(dt, null, world.solidColliders as AABBCollider[]);
@@ -344,7 +375,7 @@ function bootstrap(): void {
               activeVehicle.exit();
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
               store.setMode('WALKING');
-              store.showNotice(`Exited ${activeVehicle.displayName}`);
+              store.showNotice(`Exited ${activeVehicle.displayName}. Swap keys at the hook to take the other vehicle.`);
             }
           }
         } else {
@@ -380,12 +411,6 @@ function bootstrap(): void {
       },
       hasStarted
     );
-    hud.setClock(dayCycle.clockText, audio.muted);
-    audio.update({
-      paused: store.paused,
-      daylight: dayCycle.daylight,
-      engine: activeVeh ? { kind: activeVeh.id, speedKmh: store.speedKmh } : null,
-    });
 
     renderer.render(scene, camera);
   };

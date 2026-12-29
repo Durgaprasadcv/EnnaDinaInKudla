@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { AABBCollider, Anchor, InputState, KeyId, WorldSnapshot } from '../core/types';
+import { buildAvatar, poseAvatar } from '../core/avatar';
 import { CONFIG } from '../core/config';
-import { isCircleBlocked, resolveCircleCollisions } from './collision';
-import { buildAvatar as buildRig, poseAvatar, type AvatarRig } from '../core/avatar';
+import { resolveCircleCollisions } from './collision';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -15,21 +15,24 @@ function lerpAngle(a: number, b: number, t: number): number {
 
 export class PlayerController {
   readonly position = new THREE.Vector3();
-  readonly avatar = new THREE.Group();
+  private readonly rig = buildAvatar();
+  readonly avatar = this.rig.root;
 
   // Camera orbit heading (yaw=0 looks toward -Z)
   yaw = 0;
   pitch = 0;
   private avatarYaw = 0;
 
-  private rig!: AvatarRig;
   private heldKeyBadge: THREE.Mesh;
   private walkPhase = 0;
-  private clock = 0;
+  private animationTime = 0;
 
   private seatedAnchor: Anchor;
   private standPosition: THREE.Vector3;
   private currentCamDist: number = CONFIG.player.followDistance;
+  private readonly orbitRay = new THREE.Ray();
+  private readonly orbitBox = new THREE.Box3();
+  private readonly orbitHit = new THREE.Vector3();
   private transitioning = false;
   private transitionProgress = 0;
   private transitionToSeat = false;
@@ -42,16 +45,12 @@ export class PlayerController {
   constructor(seatedAnchor: Anchor, standPosition: THREE.Vector3) {
     this.seatedAnchor = seatedAnchor;
     this.standPosition = standPosition.clone();
-    this.heldKeyBadge = this.buildAvatar();
+    this.heldKeyBadge = this.buildKeyFob();
     this.resetToDesk();
   }
 
-  private buildAvatar(): THREE.Mesh {
+  private buildKeyFob(): THREE.Mesh {
     this.avatar.name = 'player_avatar';
-    this.rig = buildRig();
-    this.avatar.add(this.rig.root);
-
-    // Small glowing fob in right hand indicating held key
     const keyBadge = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 0.11, 0.04),
       new THREE.MeshStandardMaterial({
@@ -61,7 +60,7 @@ export class PlayerController {
         roughness: 0.3,
       })
     );
-    keyBadge.position.set(0, -0.07, -0.03);
+    keyBadge.position.set(0, -0.045, -0.055);
     keyBadge.visible = false;
     this.rig.hand.add(keyBadge);
 
@@ -199,22 +198,26 @@ export class PlayerController {
     const dirZ = Math.cos(this.yaw) * cosP;
 
     const maxDist: number = CONFIG.player.followDistance;
-    const minDist: number = CONFIG.player.followMinDistance;
-    const camRadius: number = CONFIG.player.cameraRadius;
-
-    // Fine sphere-sweep against shared camera blockers: immediate pull-in, smooth ease-out.
-    const blockers = world.cameraBlockers as AABBCollider[];
-    let clearDist: number = maxDist;
-    const steps = 28;
-    for (let i = 1; i <= steps; i++) {
-      const d = (maxDist * i) / steps;
-      const sx = pivot.x + dirX * d;
-      const sz = pivot.z + dirZ * d;
-      if (isCircleBlocked(sx, sz, camRadius, blockers)) {
-        const prevD = (maxDist * (i - 1)) / steps;
-        clearDist = Math.max(minDist, prevD);
+    const radius = CONFIG.player.cameraRadius;
+    let clearDist = maxDist;
+    this.orbitRay.origin.copy(pivot);
+    this.orbitRay.direction.set(dirX, dirY, dirZ);
+    for (const box of world.cameraBlockers) {
+      this.orbitBox.min.set(box.minX, box.minY ?? 0, box.minZ);
+      this.orbitBox.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
+      this.orbitBox.expandByScalar(radius);
+      // The focus can be inside the padded margin next to a wall.
+      // Let the camera move away from the wall, but prevent crossing the wall itself.
+      if (this.orbitBox.containsPoint(pivot)) {
+        this.orbitBox.min.addScalar(radius);
+        this.orbitBox.max.addScalar(-radius);
+      }
+      if (this.orbitBox.containsPoint(pivot)) {
+        clearDist = 0;
         break;
       }
+      const hit = this.orbitRay.intersectBox(this.orbitBox, this.orbitHit);
+      if (hit) clearDist = Math.min(clearDist, Math.max(0, hit.distanceTo(pivot) - 0.02));
     }
 
     if (snap || clearDist < this.currentCamDist) {
@@ -253,11 +256,17 @@ export class PlayerController {
     this.avatar.position.copy(this.position);
     this.avatar.rotation.y = this.avatarYaw;
 
-    this.clock += dt;
+    this.animationTime += dt;
     // Cadence follows ground speed so feet don't skate (stride ~2.2 m walking, ~2.8 m running)
     if (moving) this.walkPhase += dt * Math.PI * 2 * (sprinting ? CONFIG.player.sprintSpeed / 2.8 : CONFIG.player.walkSpeed / 2.2);
-    const pose = moving ? (sprinting ? 'run' : 'walk') : 'stand';
-    poseAvatar(this.rig, pose, this.walkPhase, this.clock, dt, this.heldKeyBadge.visible);
+    poseAvatar(
+      this.rig,
+      moving ? (sprinting ? 'run' : 'walk') : 'stand',
+      this.walkPhase,
+      this.animationTime,
+      dt,
+      this.heldKeyBadge.visible
+    );
   }
 
   updateTransition(dt: number, camera: THREE.PerspectiveCamera): void {
@@ -303,9 +312,7 @@ export class PlayerController {
       return;
     }
 
-    const sens = input.pointerLocked
-      ? CONFIG.player.lookSensitivity
-      : CONFIG.player.dragSensitivity;
+    const sens = CONFIG.player.lookSensitivity;
     this.yaw -= input.lookDeltaX * sens;
     this.pitch -= input.lookDeltaY * sens;
 
@@ -348,9 +355,7 @@ export class PlayerController {
     this.avatar.visible = true;
 
     // Mouse orbit from pointer-locked deltas or click-and-drag fallback
-    const sens = input.pointerLocked
-      ? CONFIG.player.lookSensitivity
-      : CONFIG.player.dragSensitivity;
+    const sens = CONFIG.player.lookSensitivity;
     this.yaw -= input.lookDeltaX * sens;
     this.pitch = clamp(
       this.pitch + input.lookDeltaY * sens,
@@ -394,16 +399,18 @@ export class PlayerController {
       this.position.y += (targetFloorY - this.position.y) * Math.min(1, dt * 12);
     }
 
-    this.syncAvatarTransform(dt, moving, input.sprint);
+    const translated = Math.hypot(this.position.x - prevX, this.position.z - prevZ) > 0.001;
+    this.syncAvatarTransform(dt, translated, input.sprint);
 
     const camPos = this.computeFollowCameraPos(world, dt, false);
     // Avoid blocking the lens with the character's head when pulled very close to a wall
     this.avatar.visible = this.currentCamDist >= 1.15;
     camera.position.copy(camPos);
-    camera.lookAt(
-      this.position.x,
-      this.position.y + CONFIG.player.followPivotHeight,
-      this.position.z
-    );
+    if (this.currentCamDist > 0.001) {
+      camera.lookAt(this.position.x, this.position.y + CONFIG.player.followPivotHeight, this.position.z);
+    } else {
+      camera.rotation.order = 'YXZ';
+      camera.rotation.set(-this.pitch, this.yaw, 0);
+    }
   }
 }

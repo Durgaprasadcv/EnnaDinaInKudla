@@ -1,11 +1,15 @@
 import * as THREE from 'three';
-import type { Interactable, Vec3 } from '../core/types';
+import type { AABBCollider, Interactable, Vec3 } from '../core/types';
 import { CONFIG } from '../core/config';
 
 export class InteractionSystem {
   private interactables: Interactable[] = [];
   private currentTarget: Interactable | null = null;
   private lookDir = new THREE.Vector3();
+  private projected = new THREE.Vector3();
+  private sight = new THREE.Ray();
+  private bounds = new THREE.Box3();
+  private hit = new THREE.Vector3();
 
   register(item: Interactable): void {
     this.interactables.push(item);
@@ -15,12 +19,13 @@ export class InteractionSystem {
     return this.currentTarget;
   }
 
-  update(playerPos: Vec3, camera: THREE.PerspectiveCamera, active: boolean): Interactable | null {
+  update(playerPos: Vec3, camera: THREE.PerspectiveCamera, active: boolean, blockers: readonly AABBCollider[]): Interactable | null {
     if (!active) {
       this.currentTarget = null;
       return null;
     }
 
+    camera.updateMatrixWorld();
     camera.getWorldDirection(this.lookDir);
     this.lookDir.y = 0;
     if (this.lookDir.lengthSq() > 1e-6) {
@@ -40,7 +45,20 @@ export class InteractionSystem {
       const inv = distHoriz > 0.001 ? 1 / distHoriz : 0;
       const align = dx * inv * this.lookDir.x + dz * inv * this.lookDir.z;
 
-      // Third-person interaction uses player proximity primarily, camera heading as tie-breaker.
+      if (!this.isVisible(item, camera, blockers)) continue;
+      if (item.kind === 'key_car' || item.kind === 'key_bike') {
+        this.projected.set(item.position.x, item.position.y, item.position.z).project(camera);
+        const aimError = Math.hypot(this.projected.x * camera.aspect, this.projected.y * 0.55);
+        if (this.projected.z < -1 || this.projected.z > 1 || aimError > 0.24) continue;
+        const score = 10 - aimError;
+        if (score > bestScore) {
+          bestScore = score;
+          best = item;
+        }
+        continue;
+      }
+
+      // Larger subjects use proximity and camera heading.
       const score = -distHoriz * 1.15 + align * 0.65;
       if (score > bestScore) {
         bestScore = score;
@@ -50,6 +68,24 @@ export class InteractionSystem {
 
     this.currentTarget = best;
     return best;
+  }
+
+  private isVisible(item: Interactable, camera: THREE.PerspectiveCamera, blockers: readonly AABBCollider[]): boolean {
+    const { x, y, z } = item.position;
+    // Aim at the body of large subjects instead of their ground-level anchor.
+    const targetY = item.kind.startsWith('vehicle_') ? y + 0.7 : y;
+    this.sight.origin.copy(camera.position);
+    this.sight.direction.set(x, targetY, z).sub(camera.position);
+    const distance = this.sight.direction.length();
+    if (distance < 0.001) return true;
+    this.sight.direction.divideScalar(distance);
+    return !blockers.some((box) => {
+      this.bounds.min.set(box.minX, box.minY ?? 0, box.minZ);
+      this.bounds.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
+      return !this.bounds.containsPoint(this.sight.origin) &&
+        this.sight.intersectBox(this.bounds, this.hit) !== null &&
+        this.hit.distanceTo(this.sight.origin) < distance - 0.04;
+    });
   }
 
   tryInteract(): boolean {

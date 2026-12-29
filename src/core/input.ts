@@ -69,6 +69,7 @@ export class InputManager {
    */
   sample(mode: GameMode, paused: boolean): InputState {
     const resetPressed = this.consume('KeyR');
+    const mutePressed = this.consume('KeyM');
 
     if (paused) {
       this.lookDeltaX = 0;
@@ -77,6 +78,8 @@ export class InputManager {
       this.queued.delete('KeyF');
       this.queued.delete('Space');
       this.queued.delete('KeyC');
+      this.queued.delete('KeyT');
+      this.queued.delete('KeyH');
       return {
         forward: 0,
         turn: 0,
@@ -87,6 +90,9 @@ export class InputManager {
         exitPressed: false,
         cameraTogglePressed: false,
         resetPressed,
+        timeCyclePressed: false,
+        mutePressed,
+        hornPressed: false,
         lookDeltaX: 0,
         lookDeltaY: 0,
         pointerLocked: this.pointerLocked,
@@ -106,6 +112,8 @@ export class InputManager {
     const fPressed = this.consume('KeyF');
     const spacePressed = this.consume('Space');
     const cPressed = this.consume('KeyC');
+    const tPressed = this.consume('KeyT');
+    const hPressed = this.consume('KeyH');
 
     const mounted = mode === 'DRIVING_CAR' || mode === 'RIDING_BIKE';
 
@@ -124,6 +132,9 @@ export class InputManager {
       exitPressed: mounted && (ePressed || fPressed),
       cameraTogglePressed: mounted && cPressed,
       resetPressed,
+      timeCyclePressed: tPressed,
+      mutePressed,
+      hornPressed: mounted && hPressed,
       lookDeltaX: dx,
       lookDeltaY: dy,
       pointerLocked: this.pointerLocked,
@@ -167,7 +178,7 @@ export class InputManager {
       event.preventDefault();
     }
 
-    if (!event.repeat && (code === 'KeyE' || code === 'KeyF' || code === 'Space' || code === 'KeyC' || code === 'KeyR')) {
+    if (!event.repeat && (code === 'KeyE' || code === 'KeyF' || code === 'Space' || code === 'KeyC' || code === 'KeyR' || code === 'KeyT' || code === 'KeyM' || code === 'KeyH')) {
       this.queued.add(code);
     }
     this.keysDown.add(code);

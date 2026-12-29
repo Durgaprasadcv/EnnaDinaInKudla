@@ -47,6 +47,9 @@ export abstract class VehicleBase {
   private rider: AvatarRig | null = null;
   private riderPose: AvatarPose = 'drive';
   private riderClock = 0;
+  private readonly cameraRay = new THREE.Ray();
+  private readonly cameraBox = new THREE.Box3();
+  private readonly cameraHit = new THREE.Vector3();
 
   constructor(spawnAnchor: Anchor, params: VehicleParams) {
     this.spawnAnchor = spawnAnchor;
@@ -180,7 +183,8 @@ export abstract class VehicleBase {
     colliders: AABBCollider[],
     camera?: THREE.PerspectiveCamera,
     cameraView: CameraView = 'chase',
-    groundHeightAt?: (x: number, z: number) => number | null
+    groundHeightAt?: (x: number, z: number) => number | null,
+    cameraBlockers: readonly AABBCollider[] = []
   ): void {
     if (this.isOccupied && input) {
       this.stepPhysics(dt, input, colliders, groundHeightAt);
@@ -199,7 +203,7 @@ export abstract class VehicleBase {
     }
 
     if (this.isOccupied && camera) {
-      this.updateCamera(dt, camera, cameraView);
+      this.updateCamera(dt, camera, cameraView, cameraBlockers);
     }
   }
 
@@ -221,10 +225,10 @@ export abstract class VehicleBase {
       }
     } else if (input.forward > 0) {
       const rate = this.speed < 0 ? p.brakeDecel : p.accel;
-      this.speed = Math.min(p.maxSpeed, this.speed + rate * dt);
+      this.speed = Math.min(this.speed < 0 ? 0 : p.maxSpeed, this.speed + rate * dt);
     } else if (input.forward < 0) {
       const rate = this.speed > 0 ? p.brakeDecel : p.accel * 0.72;
-      this.speed = Math.max(-p.maxReverseSpeed, this.speed - rate * dt);
+      this.speed = Math.max(this.speed > 0 ? 0 : -p.maxReverseSpeed, this.speed - rate * dt);
     } else {
       if (Math.abs(this.speed) <= p.coastDecel * dt) {
         this.speed = 0;
@@ -278,7 +282,8 @@ export abstract class VehicleBase {
   protected updateCamera(
     dt: number,
     camera: THREE.PerspectiveCamera,
-    cameraView: CameraView
+    cameraView: CameraView,
+    blockers: readonly AABBCollider[]
   ): void {
     const p = this.params;
     const forwardX = -Math.sin(this.yaw);
@@ -327,7 +332,27 @@ export abstract class VehicleBase {
       this.camLook.lerp(targetLook, lerpFactor);
     }
 
-    camera.position.copy(this.camPos);
+    // Keep the chase camera on the vehicle side of walls and the porch roof.
+    const ray = this.cameraRay;
+    ray.origin.copy(this.position);
+    ray.origin.y += p.chaseLookHeight;
+    ray.direction.copy(this.camPos).sub(ray.origin);
+    const desiredDistance = ray.direction.length();
+    if (desiredDistance > 0.001) {
+      ray.direction.divideScalar(desiredDistance);
+      let clearDistance = desiredDistance;
+      for (const box of blockers) {
+        this.cameraBox.min.set(box.minX, box.minY ?? 0, box.minZ);
+        this.cameraBox.max.set(box.maxX, box.maxY ?? 3, box.maxZ);
+        this.cameraBox.expandByScalar(0.18);
+        if (this.cameraBox.containsPoint(ray.origin)) continue;
+        const hit = ray.intersectBox(this.cameraBox, this.cameraHit);
+        if (hit) clearDistance = Math.min(clearDistance, Math.max(0, hit.distanceTo(ray.origin) - 0.05));
+      }
+      ray.at(clearDistance, camera.position);
+    } else {
+      camera.position.copy(this.camPos);
+    }
     camera.lookAt(this.camLook);
   }
 

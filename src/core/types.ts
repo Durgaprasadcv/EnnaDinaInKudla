@@ -59,6 +59,9 @@ export interface InputState {
   exitPressed: boolean;         // E or F routed to driving or riding
   cameraTogglePressed: boolean; // edge-triggered C
   resetPressed: boolean;        // edge-triggered R
+  timeCyclePressed: boolean;    // edge-triggered T: next time of day (ignored while paused)
+  mutePressed: boolean;         // edge-triggered M: toggle sound (works while paused)
+  hornPressed: boolean;         // edge-triggered H routed to driving/riding
   lookDeltaX: number; // CSS pixels from pointer lock or dragging since the last sample
   lookDeltaY: number; // CSS pixels from pointer lock or dragging since the last sample
   pointerLocked: boolean;
