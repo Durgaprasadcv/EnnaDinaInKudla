@@ -39,6 +39,7 @@ assert.match(messages[0].content, /Tulu comedy and meme talk/);
 assert.match(messages[0].content, /This time, go for [a-z]/);
 assert.match(messages[0].content, /Yereg aavuye kiri kiri/);
 assert.match(messages[0].content, /no live traffic, bus or power-cut data/);
+assert.match(messages[0].content, /Copy team names, scores and headlines exactly/);
 assert.match(messages[0].content, /never reuse an opening, ending, joke or phrase/);
 assert.match(messages[0].content, /never claim to be, imitate or quote a real comedian/);
 assert.ok(asked.some((u) => u.includes('geo=IN&')) || asked.some((u) => u.endsWith('geo=IN')));
