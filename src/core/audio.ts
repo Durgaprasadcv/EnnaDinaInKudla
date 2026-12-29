@@ -84,7 +84,7 @@ export class GameAudio {
     const speech = window.speechSynthesis;
     if (!speech || this.muted) return;
     const speaks = (lang: string): SpeechSynthesisVoice[] => speech.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang));
-    const script = kannada(text);
+    const script = /[\u0C80-\u0CFF]/.test(text) ? text : kannada(text);
     const local = script ? speaks('kn') : [];
     const voices = local.length ? local : [...speaks('en-in'), ...speaks('hi')];
     const woman = who === 'woman';

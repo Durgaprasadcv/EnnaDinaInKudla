@@ -46,6 +46,22 @@ const MASK_CELL = 2;
 const DECK = 0.35; // bridge decks and drivable shore sit this far above the water
 const KEEP = 2; // tiles further than this (in tiles) from the player are unloaded
 const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: surfaceGrain(1, 1, 48) });
+// Surf: a band of white foam and dark wet sand where the land meets the moving water line
+groundMat.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, seaUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vShorePos;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShorePos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vShorePos;\nuniform float uTime;\nuniform float uSeaY;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float above = vShorePos.y - uSeaY;
+      float wash = 0.25 + 0.2 * sin(uTime * 1.6 + vShorePos.x * 0.21 + vShorePos.z * 0.17); // the surf line runs in and out
+      float foam = smoothstep(wash + 0.35, wash, above) * smoothstep(-0.3, 0.0, above);
+      float wet = smoothstep(1.4, 0.2, above) * step(-0.3, above);
+      diffuseColor.rgb *= 1.0 - wet * 0.35;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 0.97), foam * 0.85);`);
+};
 const shoulderMat = new THREE.MeshStandardMaterial({ color: '#8f7353', roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
 const roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, map: surfaceGrain(1, 1, 36), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }); // ribbon winding follows travel direction
 const buildingMat = houseMaterial();
@@ -54,6 +70,33 @@ const treeShapes = treeGeometries(); // shared by every tile, so never disposed
 const WHITE = new THREE.Color('#ffffff');
 const COLOR = new THREE.Color(); // scratch
 const seaMat = new THREE.MeshStandardMaterial({ color: '#1f6f93', roughness: 0.2, metalness: 0.15 });
+
+/** Shared by the sea and the ground shaders: time, and the water line as it rises and falls with the swell. */
+const seaUniforms = { uTime: { value: 0 }, uSeaY: { value: -1e9 } };
+const WAVES = `
+  float waveHeight(vec2 p, float t) {
+    return sin(p.x * 0.31 + t * 1.3) * sin(p.y * 0.23 - t * 0.9) * 0.6
+         + sin((p.x + p.y) * 0.11 + t * 0.7) * 0.4
+         + sin(p.x * 0.9 - p.y * 0.7 + t * 2.1) * 0.15;
+  }`;
+
+// Sea: rolling ripples bend the light and lighten the crests, so the surface moves and glints
+seaMat.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, seaUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vSeaPos;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeaPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\nvarying vec3 vSeaPos;\nuniform float uTime;\n${WAVES}`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float crest = waveHeight(vSeaPos.xz, uTime);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.62, 0.72), clamp(crest * 0.35 + 0.15, 0.0, 0.5));`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      float e = 0.6;
+      float gx = waveHeight(vSeaPos.xz + vec2(e, 0.0), uTime) - waveHeight(vSeaPos.xz - vec2(e, 0.0), uTime);
+      float gz = waveHeight(vSeaPos.xz + vec2(0.0, e), uTime) - waveHeight(vSeaPos.xz - vec2(0.0, e), uTime);
+      normal = normalize(normal - (viewMatrix * vec4(gx, 0.0, gz, 0.0)).xyz * 0.35);`);
+};
 const areaMats = {
   water: new THREE.MeshStandardMaterial({ color: '#2b82a8', roughness: 0.25, metalness: 0.1 }),
   sand: new THREE.MeshStandardMaterial({ color: '#e3cf9a', roughness: 1 }),
@@ -100,6 +143,8 @@ export class MapWorld {
       sea.position.y = manifest.seaLevel + 0.15;
       sea.name = 'sea';
       this.group.add(sea);
+      this.sea = sea;
+      seaUniforms.uSeaY.value = sea.position.y;
     }
   }
 
@@ -110,6 +155,30 @@ export class MapWorld {
       solid.push(...t.colliders);
       blockers.push(...t.blockers);
     }
+  }
+
+  private sea: THREE.Mesh | null = null;
+
+  /** Waves: a slow swell lifts the whole sea a little, so the water line laps up and down the beach. */
+  animateSea(time: number): void {
+    if (!this.sea) return;
+    this.sea.position.y = this.manifest.seaLevel! + 0.15 + Math.sin(time * 0.55) * 0.12;
+    seaUniforms.uTime.value = time;
+    seaUniforms.uSeaY.value = this.sea.position.y;
+  }
+
+  /** Roughly how far the nearest sea is (8 m to 160 m), or Infinity; for the sound of the waves. */
+  distanceToSea(x: number, z: number): number {
+    const sea = this.manifest.seaLevel, s = this.manifest.tileSize;
+    if (sea === undefined) return Infinity;
+    for (const r of [8, 20, 40, 70, 110, 160]) {
+      for (let k = 0; k < 12; k++) {
+        const px = x + Math.cos((k / 12) * Math.PI * 2) * r, pz = z + Math.sin((k / 12) * Math.PI * 2) * r;
+        const tile = this.loaded.get(`${Math.floor(px / s)}_${Math.floor(pz / s)}`);
+        if (tile && this.surface(tile.data, px, pz) < sea) return r;
+      }
+    }
+    return Infinity;
   }
 
   /** Real ground height, relative to home; null outside the map (the soft edge wall) or on a tile still loading. */

@@ -29,6 +29,7 @@ import { GuideMarker, type GuideGoal } from './ui/guideMarker';
 declare global {
   interface Window {
     __game?: {
+      map: MapWorld | null;
       store: GameStore;
       player: PlayerController;
       car: CarController;
@@ -122,6 +123,7 @@ function bootstrap(map: MapWorld | null): void {
   let frame = 0;
   const MOONLIT = new THREE.Color('#8fa3cc');
   let edgeWarned = false;
+  let seaChecked = -1, seaDistance = Infinity;
   scene.add(neighborhood.group);
   scene.add(friend.group);
   scene.add(house.group);
@@ -450,7 +452,7 @@ function bootstrap(map: MapWorld | null): void {
 
   // Dev-only automated QA handle (stripped in production builds)
   if (import.meta.env.DEV) {
-    window.__game = { store, player, car, bike, friendCar, keysManager, interaction };
+    window.__game = { store, player, car, bike, friendCar, keysManager, interaction, map };
   }
 
   const idleInput: InputState = {
@@ -641,7 +643,14 @@ function bootstrap(map: MapWorld | null): void {
       const mounted = getActiveVehicle();
       if (mounted && inputState.hornPressed) audio.horn(mounted.id);
       const here = mounted ? mounted.position : player.position;
-      const seaNear = Math.min(1, Math.max(0, 1 - (here.x - CONFIG.world.oceanEdgeX) / 45));
+      // The waves get louder as you near the water: the real coast on the real map, the beach strip on the loop
+      if (map && elapsed - seaChecked > 0.5) {
+        seaChecked = elapsed;
+        seaDistance = map.distanceToSea(here.x, here.z);
+      }
+      const seaNear = map
+        ? Math.min(1, Math.max(0, 1 - seaDistance / 160))
+        : Math.min(1, Math.max(0, 1 - (here.x - CONFIG.world.oceanEdgeX) / 45));
       audio.update(
         mounted ? mounted.id : null,
         mounted ? Math.min(1, Math.abs(mounted.speed) / CONFIG[mounted.id].maxSpeed) : 0,
@@ -651,6 +660,7 @@ function bootstrap(map: MapWorld | null): void {
       house.update(elapsed, mounted ? undefined : player.position);
       if (map) {
         map.update(here.x, here.z);
+        map.animateSea(elapsed);
         // Keep the sharp shadow area around the player; whole metres stop the shadows from shimmering
         sun.target.position.set(Math.round(here.x), Math.round(here.y), Math.round(here.z));
         map.setGlow(glow);
