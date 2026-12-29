@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Anchor, InputState, VehicleId } from '../core/types';
 import { CONFIG } from '../core/config';
-import { VehicleBase } from './vehicleBase';
+import { VehicleBase, type VehicleParams } from './vehicleBase';
 
 function makeWheel(): THREE.Group {
   const wheel = new THREE.Group();
@@ -25,19 +25,19 @@ function makeWheel(): THREE.Group {
 
 export class CarController extends VehicleBase {
   readonly id: VehicleId = 'car';
-  readonly displayName = 'Jimny';
+  readonly displayName: string = 'Jimny';
 
   private wheels: THREE.Group[] = [];
   private frontPivots: THREE.Group[] = [];
   private targetPitch = 0;
   private targetRoll = 0;
 
-  constructor(spawnAnchor: Anchor) {
-    super(spawnAnchor, CONFIG.car);
+  constructor(spawnAnchor: Anchor, params: VehicleParams = CONFIG.car) {
+    super(spawnAnchor, params);
     this.buildMesh();
   }
 
-  private buildMesh(): void {
+  protected buildMesh(): void {
     // Boxy 5-door off-roader: kinetic yellow body, black roof, flares and bumpers. Nose faces -Z.
     const paint = new THREE.MeshStandardMaterial({ color: '#c6e13a', roughness: 0.3, metalness: 0.15 }); // kinetic yellow (lime), from the owner's video
     const black = new THREE.MeshStandardMaterial({ color: '#1c1f22', roughness: 0.7 });
@@ -101,19 +101,27 @@ export class CarController extends VehicleBase {
 
     for (const sx of [-0.86, 0.86]) box(0.14, 0.12, 0.08, black, sx, 1.18, -0.98); // mirrors
 
-    // Driver behind the wheel, matching the first-person seat offset
-    this.addRider('drive', CONFIG.car.fpOffset.x, 0.8, 0.22);
+    this.addDriver(black, 1.22, -0.36);
+    this.addWheels(0.74, 1.32);
+  }
+
+  /** Driver behind the wheel, matching the first-person seat offset. */
+  protected addDriver(black: THREE.Material, wheelY: number, wheelZ: number): void {
+    const x = this.params.fpOffset.x;
+    this.addRider('drive', x, 0.8, wheelZ + 0.58);
     const steering = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 8, 20), black);
-    steering.position.set(CONFIG.car.fpOffset.x, 1.22, -0.36);
+    steering.position.set(x, wheelY, wheelZ);
     steering.rotation.x = -0.45;
     this.bodyTilt.add(steering);
+  }
 
-    // Chunky off-road wheels (on the group, not the tilting body, so they stay grounded)
+  /** Wheels sit on the group, not the tilting body, so they stay grounded. */
+  protected addWheels(halfTrack: number, halfBase: number): void {
     const wheelPositions: Array<[number, number, boolean]> = [
-      [-0.74, -1.32, true],
-      [0.74, -1.32, true],
-      [-0.74, 1.32, false],
-      [0.74, 1.32, false],
+      [-halfTrack, -halfBase, true],
+      [halfTrack, -halfBase, true],
+      [-halfTrack, halfBase, false],
+      [halfTrack, halfBase, false],
     ];
     for (const [wx, wz, isFront] of wheelPositions) {
       const pivot = new THREE.Group();

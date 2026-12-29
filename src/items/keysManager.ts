@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import type { Anchor, Interactable, KeyId } from '../core/types';
 import { GameStore } from '../core/events';
 
-export const KEY_LABEL: Record<KeyId, string> = { car: 'Jimny keys', bike: 'scooter keys' };
+export const KEY_LABEL: Record<KeyId, string> = { car: 'Jimny keys', bike: 'scooter keys', friend: 'XEV 9S keys' };
+
+/** Keys that live on the desk; the friend keeps their own. */
+type DeskKey = Exclude<KeyId, 'friend'>;
 
 interface KeyMeshBundle {
-  id: KeyId;
+  id: DeskKey;
   root: THREE.Group;
   fob: THREE.Group;
   halo: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
@@ -58,14 +61,14 @@ function createKeyFobMesh(color: string): THREE.Group {
 
 export class KeysManager {
   readonly group = new THREE.Group();
-  private keys: Record<KeyId, KeyMeshBundle>;
+  private keys: Record<DeskKey, KeyMeshBundle>;
   private store: GameStore;
 
-  constructor(spots: Record<KeyId, Anchor>, store: GameStore) {
+  constructor(spots: Record<DeskKey, Anchor>, store: GameStore) {
     this.store = store;
     this.group.name = 'keys_on_desk';
 
-    const makeBundle = (id: KeyId, color: string): KeyMeshBundle => {
+    const makeBundle = (id: DeskKey, color: string): KeyMeshBundle => {
       const root = new THREE.Group();
       root.position.set(...spots[id].pos);
       root.rotation.y = spots[id].yaw;
@@ -102,7 +105,7 @@ export class KeysManager {
   }
 
   getInteractables(): Interactable[] {
-    return (['car', 'bike'] as KeyId[]).map((id) => {
+    return (['car', 'bike'] as DeskKey[]).map((id) => {
       const bundle = this.keys[id];
       const label = KEY_LABEL[id];
       return {
@@ -125,7 +128,7 @@ export class KeysManager {
           } else {
             this.store.setHeldKeys([...held, id]);
             this.store.showNotice(
-              held.length > 0
+              this.store.hasKey(id === 'car' ? 'bike' : 'car')
                 ? 'You have both keys. Take either vehicle.'
                 : `Picked up the ${label}. You can take the ${KEY_LABEL[id === 'car' ? 'bike' : 'car']} too.`
             );
@@ -147,7 +150,7 @@ export class KeysManager {
   }
 
   update(time: number): void {
-    for (const id of ['car', 'bike'] as KeyId[]) {
+    for (const id of ['car', 'bike'] as DeskKey[]) {
       const bundle = this.keys[id];
       const phase = id === 'car' ? 0 : Math.PI * 0.8;
       const scale = 1 + Math.sin(time * 3.0 + phase) * 0.08;

@@ -105,7 +105,7 @@ export abstract class VehicleBase {
 
   getExitPosition(
     world: WorldSnapshot,
-    otherVehicleCollider: AABBCollider
+    otherVehicles: readonly AABBCollider[]
   ): { x: number; y: number; z: number; yaw: number } | null {
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
@@ -116,8 +116,8 @@ export abstract class VehicleBase {
 
     // Order from FINAL_PLAN §3: 1.8 m left -> 1.8 m right -> 2.8 m behind.
     // Start each sweep at the vehicle's corresponding door/dismount edge.
-    const halfWidth = this.id === 'car' ? 0.95 : 0.3;
-    const halfLength = this.id === 'car' ? 2.05 : 1.05;
+    const halfWidth = this.id === 'bike' ? 0.3 : 0.95;
+    const halfLength = { car: 2.05, bike: 1.05, friend: 2.37 }[this.id];
     const candidates = [
       {
         startX: this.position.x - rightX * halfWidth,
@@ -139,7 +139,7 @@ export abstract class VehicleBase {
       },
     ];
 
-    const sweepColliders: AABBCollider[] = [...world.solidColliders, otherVehicleCollider];
+    const sweepColliders: AABBCollider[] = [...world.solidColliders, ...otherVehicles];
     const landingColliders: AABBCollider[] = [...sweepColliders, this.getCollider()];
     const radius = CONFIG.player.radius + 0.05;
 

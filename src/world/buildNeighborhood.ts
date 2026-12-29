@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { AABBCollider } from '../core/types';
+import type { AABBCollider, Vec3 } from '../core/types';
 import { CONFIG } from '../core/config';
+import { buildPeople, GREETINGS, type People } from './people';
 import { buildStreetLife, type Obstacle } from './streetLife';
 import { buildAvatar, poseAvatar, MY_LOOK, type AvatarRig } from '../core/avatar';
 
@@ -8,6 +9,7 @@ export interface NeighborhoodBuildResult {
   group: THREE.Group;
   colliders: AABBCollider[];
   cameraBlockers: AABBCollider[];
+  people: People;
   update: (time: number, obstacles?: readonly Obstacle[]) => void;
 }
 
@@ -332,7 +334,7 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     }
   }
 
-  // Neighbours strolling the outer footpath of the road loop (visual only, no collision)
+  // Neighbours strolling the outer footpath of the road loop; they step around vehicles and people
   const walkW = roadCenterEastX - roadCenterWestX + roadWidth + 3.2;
   const walkD = roadCenterSouthZ - roadCenterNorthZ + roadWidth + 3.2;
   const perimeter = 2 * (walkW + walkD);
@@ -356,7 +358,7 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     ['#7c4f32', '#e76f51', '#264653', 'short'],
     ['#a8714a', '#ffffff', '#1d3557', 'short'],
   ];
-  const walkers: Array<{ rig: AvatarRig; offset: number; speed: number }> = outfits.map(
+  const walkers: Array<{ rig: AvatarRig; head: Vec3; dist: number; speed: number; side: number; phase: number; talkUntil: number; col: AABBCollider }> = outfits.map(
     ([skin, shirt, pants, hairStyle], i) => {
       const rig = buildAvatar({
         ...MY_LOOK, skin, shirt, pants, hairStyle,
@@ -366,7 +368,8 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
         beardColor: '#1b1715',
       });
       group.add(rig.root);
-      return { rig, offset: (perimeter / outfits.length) * i, speed: (1.1 + (i % 3) * 0.25) * (i % 2 ? -1 : 1) };
+      const col: AABBCollider = { id: `walker_${i}`, minX: 0, maxX: 0, minZ: 0, maxZ: 0, minY: 0, maxY: 1.8 };
+      return { rig, col, head: { x: 0, y: 1.2, z: 0 }, side: 0, phase: 0, talkUntil: 0, dist: (perimeter / outfits.length) * i, speed: (1.1 + (i % 3) * 0.25) * (i % 2 ? -1 : 1) };
     }
   );
 
@@ -385,20 +388,65 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     c.minY ??= 0;
     c.maxY ??= 5;
   }
+  colliders.push(...walkers.map((w) => w.col)); // likewise solid, but never in the camera's way
   let lastTime = 0;
+  const people = buildPeople(group, colliders);
+  walkers.forEach((w, i) => {
+    // Everyone starts with a different greeting, and stops to chat
+    const lines = GREETINGS.map((_, k) => GREETINGS[(i + k) % GREETINGS.length]);
+    people.addTalker(`walker_${i}`, 'Neighbour', w.head, lines, () => 'E — Say hello', () => { w.talkUntil = lastTime + 4; });
+  });
+
+  const updateWalker = (w: (typeof walkers)[number], time: number, dt: number, obstacles: readonly Obstacle[]): void => {
+    const [x, z, loopYaw] = pointOnLoop(w.dist);
+    const yaw = w.speed < 0 ? loopYaw + Math.PI : loopYaw;
+    if (time < w.talkUntil) {
+      const you = obstacles.find((o) => o.clear === undefined);
+      if (you) w.rig.root.rotation.y = Math.atan2(w.head.x - you.x, w.head.z - you.z);
+      poseAvatar(w.rig, 'stand', w.phase, time, dt);
+      return;
+    }
+    const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
+    const [rx, rz] = [-fz, fx]; // to the walker's right
+    // Sidestep whatever is on the path ahead or alongside, on the shorter side
+    let wantSide = 0;
+    let blocked = false;
+    for (const o of obstacles) {
+      const clear = o.clear ?? 0.8;
+      const ahead = (o.x - x) * fx + (o.z - z) * fz;
+      const across = (o.x - x) * rx + (o.z - z) * rz;
+      if (ahead < -clear || ahead > clear + 3 || Math.abs(across) >= clear) continue;
+      // Once stepping aside, keep to that side; an obstacle dead ahead would otherwise flip it every frame
+      const left = Math.abs(w.side) > 0.05 ? w.side < 0 : across > 0;
+      wantSide = left ? across - clear : across + clear;
+      if (ahead > 0 && ahead < clear + 0.4 && Math.abs(across - w.side) < clear - 0.15) blocked = true;
+    }
+    const step = Math.max(-1.3 * dt, Math.min(1.3 * dt, wantSide - w.side));
+    w.side += step;
+    if (!blocked) w.dist += w.speed * dt;
+    const moving = !blocked || Math.abs(step) > 1e-4;
+    if (moving) w.phase += Math.abs(w.speed) * 4.2 * dt;
+    const [px, pz] = [x + rx * w.side, z + rz * w.side];
+    w.rig.root.position.set(px, 0, pz);
+    w.head.x = px;
+    w.head.z = pz;
+    w.rig.root.rotation.y = yaw;
+    poseAvatar(w.rig, moving ? 'walk' : 'stand', w.phase, time, dt);
+    Object.assign(w.col, { minX: px - 0.25, maxX: px + 0.25, minZ: pz - 0.25, maxZ: pz + 0.25 });
+  };
 
   return {
     group,
     colliders,
     cameraBlockers,
+    people,
     update: (time: number, obstacles?: readonly Obstacle[]) => {
-      updateStreetLife(Math.min(0.05, Math.max(0, time - lastTime)), obstacles);
+      const dt = Math.min(0.05, Math.max(0, time - lastTime));
+      updateStreetLife(dt, obstacles);
+      people.update(time, dt);
       lastTime = time;
       for (const w of walkers) {
-        const [x, z, yaw] = pointOnLoop(w.offset + w.speed * time);
-        w.rig.root.position.set(x, 0, z);
-        w.rig.root.rotation.y = w.speed < 0 ? yaw + Math.PI : yaw;
-        poseAvatar(w.rig, 'walk', time * Math.abs(w.speed) * 4.2, time, 1);
+        updateWalker(w, time, dt, obstacles ?? []);
       }
       for (const entry of palmCrowns) {
         entry.crown.rotation.z = Math.sin(time * 1.1 + entry.phase) * 0.045;

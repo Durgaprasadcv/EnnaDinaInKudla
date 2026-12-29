@@ -5,8 +5,8 @@ export type GameMode =
   | 'DRIVING_CAR'
   | 'RIDING_BIKE';
 
-export type KeyId = 'car' | 'bike';
-export type VehicleId = 'car' | 'bike';
+export type VehicleId = 'car' | 'bike' | 'friend'; // Jimny, scooter, the friend's borrowed car
+export type KeyId = VehicleId;
 export type CameraView = 'chase' | 'first_person';
 
 export interface Vec3 {
@@ -78,6 +78,7 @@ export interface InputState {
   resetPressed: boolean;        // edge-triggered R
   timeCyclePressed: boolean;    // edge-triggered T: next time of day (ignored while paused)
   mutePressed: boolean;         // edge-triggered M: toggle sound (works while paused)
+  passengerPressed: boolean;    // edge-triggered G routed to driving/riding: friend in or out
   hornPressed: boolean;         // edge-triggered H routed to driving/riding
   lookDeltaX: number; // CSS pixels from pointer lock or dragging since the last sample
   lookDeltaY: number; // CSS pixels from pointer lock or dragging since the last sample
@@ -99,7 +100,8 @@ export interface HudSnapshot {
   playerYaw: number;
   carPos: Vec3;
   bikePos: Vec3;
-  activity: string | null; // what the player is doing while RESTING, e.g. 'Watching TV'
+  friendCarPos: Vec3;
+  activity: string | null; // overrides the mode badge, e.g. 'Watching TV' or 'Driving XEV 9S'
   keyLocation: 'desk' | 'hook'; // where unheld keys live, for HUD copy
 }
 

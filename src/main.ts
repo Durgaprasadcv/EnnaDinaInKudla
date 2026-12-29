@@ -15,6 +15,8 @@ import { nextWaypoint } from './player/routeGuide';
 import { KEY_LABEL, KeysManager } from './items/keysManager';
 import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
+import { FriendCarController } from './vehicles/friendCarController';
+import { FRIEND_CAR_SPAWN } from './world/friend';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
 import { GuideMarker, type GuideGoal } from './ui/guideMarker';
@@ -26,6 +28,7 @@ declare global {
       player: PlayerController;
       car: CarController;
       bike: BikeController;
+      friendCar: FriendCarController;
       keysManager: KeysManager;
       interaction: InteractionSystem;
     };
@@ -102,8 +105,9 @@ function bootstrap(): void {
   };
 
   // World
-  const { house, neighborhood, snapshot: world } = buildWorld(DEFAULT_HOUSE_LAYOUT);
+  const { house, neighborhood, friend, snapshot: world } = buildWorld(DEFAULT_HOUSE_LAYOUT);
   scene.add(neighborhood.group);
+  scene.add(friend.group);
   scene.add(house.group);
   const lights = { scene, sun, hemi, renderer };
   glow = applyTimeAt(hours, lights);
@@ -134,20 +138,46 @@ function bootstrap(): void {
   // Vehicles parked in the courtyard
   const car = new CarController(world.anchors.carSpawn);
   const bike = new BikeController(world.anchors.bikeSpawn);
-  const vehicles: Record<VehicleId, VehicleBase> = { car, bike };
-  scene.add(car.group);
-  scene.add(bike.group);
+  const friendCar = new FriendCarController(FRIEND_CAR_SPAWN);
+  const vehicles: Record<VehicleId, VehicleBase> = { car, bike, friend: friendCar };
+  const allVehicles = Object.values(vehicles);
+  for (const v of allVehicles) scene.add(v.group);
+  let driving: VehicleId | null = null;
 
-  // Headlight beams, as bright as the time of day's night glow
-  const headlights = [car, bike].map((v) => {
-    const beam = new THREE.SpotLight('#fff3d0', 0, 38, 0.55, 0.5, 1.2);
-    beam.position.set(0, 1.0, -1.9);
-    beam.target.position.set(0, 0, -12);
-    v.group.add(beam, beam.target);
-    return beam;
+  // The friend can ride along in any vehicle: hip position beside or behind the driver
+  const PASSENGER_SEAT = {
+    car: { x: -0.38, y: 0.8, z: 0.22, pose: 'sit' },
+    bike: { x: 0, y: 0.9, z: 0.78, pose: 'scooter' },
+    friend: { x: -0.4, y: 0.8, z: 0.16, pose: 'sit' },
+  } as const;
+  let friendRide: VehicleId | null = null;
+  const friendNear = (v: VehicleBase): boolean => {
+    const at = friendRide ? vehicles[friendRide].position : friend.position;
+    return Math.hypot(at.x - v.position.x, at.z - v.position.z) < 9;
+  };
+
+  // The friend hands over the car keys, and takes them back
+  interaction.register({
+    id: 'friend',
+    kind: 'friend',
+    position: friend.position,
+    radius: 3,
+    getPrompt: () => (store.hasKey('friend') ? 'E — Give the XEV 9S keys back' : 'E — Ask to borrow the XEV 9S'),
+    interact: () => {
+      const had = store.hasKey('friend');
+      store.setHeldKeys(had ? store.heldKeys.filter((k) => k !== 'friend') : [...store.heldKeys, 'friend']);
+      store.showNotice(had ? 'Friend: “Solmelu!” — Thank you!' : 'Friend: “Bale, poyi!” — Come, let\'s go! Here are the keys. Stop beside me and press G to take me along', 5);
+    },
   });
+
+  // One headlight beam, moved to whichever vehicle is being driven; as bright as the night glow
+  const beam = new THREE.SpotLight('#fff3d0', 0, 38, 0.55, 0.5, 1.2);
+  beam.position.set(0, 1.0, -1.9);
+  beam.target.position.set(0, 0, -12);
+  car.group.add(beam, beam.target);
   const setHeadlights = (): void => {
-    for (const beam of headlights) beam.intensity = glow * 60;
+    if (driving) vehicles[driving].group.add(beam, beam.target);
+    beam.intensity = driving ? glow * 60 : 0;
   };
   setHeadlights();
 
@@ -208,6 +238,8 @@ function bootstrap(): void {
 
   for (const item of house.kitchen.interactables) interaction.register(item);
   house.kitchen.notify = (message) => store.showNotice(message);
+  for (const item of neighborhood.people.interactables) interaction.register(item);
+  neighborhood.people.notify = (message) => store.showNotice(message, 5);
 
   /** Swing motion and sleeping through to morning. */
   const updateRest = (dt: number, forward: number): void => {
@@ -235,17 +267,22 @@ function bootstrap(): void {
   };
 
   // Register vehicle interactables
-  for (const id of ['car', 'bike'] as VehicleId[]) {
+  const VEHICLE_TEXT: Record<VehicleId, { name: string; enter: string; need: string; color: string }> = {
+    car: { name: 'Jimny', enter: 'E — Enter Jimny', need: 'Jimny keys needed — on your desk', color: '#ef473a' },
+    bike: { name: 'scooter', enter: 'E — Mount scooter', need: 'Scooter keys needed — on your desk', color: '#3b9eff' },
+    friend: { name: 'XEV 9S', enter: 'E — Enter XEV 9S', need: 'XEV 9S keys needed — ask your friend', color: '#f3f5f6' },
+  };
+  for (const id of Object.keys(vehicles) as VehicleId[]) {
     const vehicle = vehicles[id];
-    const keysNeeded = id === 'car' ? 'Jimny keys needed — on your desk' : 'Scooter keys needed — on your desk';
+    const keysNeeded = VEHICLE_TEXT[id].need;
     interaction.register({
       id: `vehicle_${id}`,
-      kind: id === 'car' ? 'vehicle_car' : 'vehicle_bike',
+      kind: `vehicle_${id}`,
       position: vehicle.position,
-      radius: id === 'car' ? 3.4 : 2.9,
+      radius: { car: 3.4, bike: 2.9, friend: 4.8 }[id],
       getPrompt: () => {
         if (store.hasKey(id)) {
-          return id === 'car' ? 'E — Enter Jimny' : 'E — Mount scooter';
+          return VEHICLE_TEXT[id].enter;
         }
         return keysNeeded;
       },
@@ -257,11 +294,12 @@ function bootstrap(): void {
         // Keep pointer lock active when mounting so driving never triggers a pause.
         player.setAvatarVisible(false);
         vehicle.enter();
-        store.setMode(id === 'car' ? 'DRIVING_CAR' : 'RIDING_BIKE');
+        driving = id;
+        store.setMode(id === 'bike' ? 'RIDING_BIKE' : 'DRIVING_CAR');
         store.showNotice(
-          id === 'car'
-            ? 'Driving Jimny — WASD to drive, C for camera, E/F to exit'
-            : 'Riding Scooter — WASD to ride, C for camera, E/F to exit'
+          id === 'bike'
+            ? 'Riding Scooter — WASD to ride, C for camera, E/F to exit'
+            : `Driving ${vehicle.displayName} — WASD to drive, C for camera, E/F to exit`
         );
       },
     });
@@ -269,7 +307,7 @@ function bootstrap(): void {
 
   // Dev-only automated QA handle (stripped in production builds)
   if (import.meta.env.DEV) {
-    window.__game = { store, player, car, bike, keysManager, interaction };
+    window.__game = { store, player, car, bike, friendCar, keysManager, interaction };
   }
 
   const idleInput: InputState = {
@@ -285,6 +323,7 @@ function bootstrap(): void {
     timeCyclePressed: false,
     mutePressed: false,
     hornPressed: false,
+    passengerPressed: false,
     lookDeltaX: 0,
     lookDeltaY: 0,
     pointerLocked: false,
@@ -303,7 +342,18 @@ function bootstrap(): void {
     const a = world.anchors;
     // With several keys, guide to the nearest vehicle they open.
     const distTo = (id: VehicleId): number => vehicles[id].position.distanceTo(player.position);
-    const key = [...store.heldKeys].sort((p, q) => distTo(p) - distTo(q))[0];
+    if (player.position.y < CONFIG.world.groundY + 0.3) {
+      const atFriends = Math.hypot(player.position.x - friend.position.x, player.position.z - friend.position.z) < 25;
+      const nearest = [...store.heldKeys].sort((p, q) => distTo(p) - distTo(q))[0];
+      if (atFriends && !store.hasKey('friend')) {
+        return { goal: { ...friend.position, y: 0, color: '#7ee081', height: 2.4 }, objective: 'Say hi to your friend and press E' };
+      }
+      if (nearest === 'friend' || (atFriends && distTo('friend') < 25)) {
+        const { x, y, z } = friendCar.position;
+        return { goal: { x, y, z, color: VEHICLE_TEXT.friend.color, height: 3 }, objective: 'Walk to the XEV 9S and press E' };
+      }
+    }
+    const key = store.heldKeys.filter((k) => k !== 'friend').sort((p, q) => distTo(p) - distTo(q))[0];
     const missing = (['car', 'bike'] as const).find((id) => !store.hasKey(id));
     // After parking, climbing the stair with a key still on the desk means going back for it.
     const goingUp = !key || (missing !== undefined && parked && player.position.y > CONFIG.world.groundY + 0.3);
@@ -311,7 +361,7 @@ function bootstrap(): void {
     guideUp = goingUp;
     const pts = goingUp ? up : down;
     const i = (guideStep = nextWaypoint(pts, player.position, guideStep));
-    const color = !key || goingUp || (!missing && i < pts.length) ? '#ffd166' : key === 'car' ? '#ef473a' : '#3b9eff';
+    const color = !key || goingUp || (!missing && i < pts.length) ? '#ffd166' : VEHICLE_TEXT[key].color;
 
     if (i < pts.length) {
       const [x, y, z] = pts[i];
@@ -330,7 +380,7 @@ function bootstrap(): void {
       };
     }
     const { x, y, z } = vehicles[key].position;
-    const name = key === 'car' ? 'Jimny' : 'scooter';
+    const { name } = VEHICLE_TEXT[key];
     return {
       goal: { x, y, z, color, height: key === 'car' ? 3.0 : 2.4 },
       objective: !missing
@@ -344,8 +394,10 @@ function bootstrap(): void {
   const resetAll = (): void => {
     input.exitPointerLock();
     input.clearAll();
-    car.reset();
-    bike.reset();
+    for (const v of allVehicles) v.reset();
+    friend.reset();
+    friendRide = null;
+    driving = null;
     keysManager.reset();
     parked = false;
     guideStep = null;
@@ -363,14 +415,11 @@ function bootstrap(): void {
   };
 
   const getActiveVehicle = (): VehicleBase | null => {
-    if (store.mode === 'DRIVING_CAR') return car;
-    if (store.mode === 'RIDING_BIKE') return bike;
-    return null;
+    return driving ? vehicles[driving] : null;
   };
 
-  const getOtherVehicleCollider = (excludeId: VehicleId): AABBCollider => {
-    return excludeId === 'car' ? bike.getCollider() : car.getCollider();
-  };
+  const otherColliders = (excludeId: VehicleId): AABBCollider[] =>
+    allVehicles.filter((v) => v.id !== excludeId).map((v) => v.getCollider());
 
   const handleResize = (): void => {
     const w = window.innerWidth;
@@ -421,7 +470,7 @@ function bootstrap(): void {
       setHeadlights();
       hud.setClock(clockText(hours), glow > 0.7);
 
-      const mounted = modeSnapshot === 'DRIVING_CAR' ? car : modeSnapshot === 'RIDING_BIKE' ? bike : null;
+      const mounted = getActiveVehicle();
       if (mounted && inputState.hornPressed) audio.horn(mounted.id);
       const here = mounted ? mounted.position : player.position;
       const seaNear = Math.min(1, Math.max(0, 1 - (here.x - CONFIG.world.oceanEdgeX) / 45));
@@ -432,20 +481,19 @@ function bootstrap(): void {
         glow > 0.5
       );
       house.update(elapsed);
-      // Autos brake for both vehicles, and for you only while you're on foot (your position is stale while mounted).
+      friend.update(elapsed, dt, here);
+      // Autos brake for every vehicle, and for you only while you're on foot (your position is stale while mounted).
       neighborhood.update(
         elapsed,
-        modeSnapshot === 'WALKING' ? [car.position, bike.position, player.position] : [car.position, bike.position]
+        [
+          ...allVehicles.map((v) => ({ x: v.position.x, z: v.position.z, clear: v.id === 'bike' ? 1.5 : 2.7 })),
+          ...(modeSnapshot === 'WALKING' ? [player.position] : []),
+        ]
       );
       keysManager.update(elapsed);
       player.setHeldKeys(store.heldKeys);
 
-      const activeVehicle =
-        modeSnapshot === 'DRIVING_CAR'
-          ? car
-          : modeSnapshot === 'RIDING_BIKE'
-            ? bike
-            : null;
+      const activeVehicle = mounted;
       let prompt: string | null = null;
       let speedKmh = 0;
 
@@ -463,10 +511,9 @@ function bootstrap(): void {
             endRest();
           }
         }
-        car.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
-        bike.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
+        for (const v of allVehicles) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
       } else if (modeSnapshot === 'WALKING') {
-        const vehicleColliders = [car.getCollider(), bike.getCollider()];
+        const vehicleColliders = allVehicles.map((v) => v.getCollider());
         player.updateWalking(dt, inputState, world, vehicleColliders, camera);
 
         const target = interaction.update(player.position, camera, !player.isTransitioning(), world.cameraBlockers);
@@ -477,15 +524,14 @@ function bootstrap(): void {
           }
         }
 
-        car.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
-        bike.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
+        for (const v of allVehicles) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
       } else if (activeVehicle) {
         if (inputState.cameraTogglePressed) {
           store.toggleCameraView();
         }
 
-        const otherCollider = getOtherVehicleCollider(activeVehicle.id);
-        const driveColliders = [...groundWorld.solidColliders, otherCollider];
+        const others = otherColliders(activeVehicle.id);
+        const driveColliders = [...groundWorld.solidColliders, ...others];
         activeVehicle.update(
           dt,
           inputState,
@@ -495,25 +541,43 @@ function bootstrap(): void {
           world.groundHeightAt,
           world.cameraBlockers
         );
-        const other = activeVehicle.id === 'car' ? bike : car;
-        other.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
+        for (const v of allVehicles) {
+          if (v !== activeVehicle) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
+        }
 
         speedKmh = activeVehicle.getSpeedKmh();
         if (activeVehicle.canExit()) {
           prompt = `E / F — Exit ${activeVehicle.displayName}`;
+          const aboard = friendRide === activeVehicle.id;
+          if (aboard || friendNear(activeVehicle)) prompt += aboard ? '  •  G — Drop off friend' : '  •  G — Pick up friend';
+          if (inputState.passengerPressed && aboard) {
+            const spot = activeVehicle.getExitPosition(groundWorld, others);
+            if (spot) {
+              friend.getOut(spot.x, spot.z);
+              friendRide = null;
+              store.showNotice('Friend: “Solmelu!” — Thanks for the ride!', 4);
+            } else {
+              store.showNotice('No room for your friend to get out here');
+            }
+          } else if (inputState.passengerPressed && friendNear(activeVehicle)) {
+            friendRide = activeVehicle.id;
+            friend.getIn(activeVehicle.bodyTilt, PASSENGER_SEAT[friendRide]);
+            store.showNotice('Friend: “Bale, poyi!” — Come, let\'s go!', 4);
+          }
           if (inputState.exitPressed) {
-            const exitSpot = activeVehicle.getExitPosition(groundWorld, otherCollider);
+            const exitSpot = activeVehicle.getExitPosition(groundWorld, others);
             if (!exitSpot) {
               store.showNotice('No room to get out here. Move away from walls and try again.');
             } else {
               activeVehicle.exit();
+              driving = null;
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
               store.setMode('WALKING');
               parked = true;
               store.showNotice(
-                store.heldKeys.length > 1
-                  ? `Exited ${activeVehicle.displayName}. You have both keys.`
-                  : `Exited ${activeVehicle.displayName}. The other key is upstairs on your desk.`
+                store.hasKey('car') && store.hasKey('bike')
+                  ? `Exited ${activeVehicle.displayName}. You have both your keys.`
+                  : `Exited ${activeVehicle.displayName}.${store.hasKey('car') || store.hasKey('bike') ? ' Your other key is upstairs on your desk.' : ''}`
               );
             }
           }
@@ -534,10 +598,15 @@ function bootstrap(): void {
       if (modeSnapshot === 'WALKING') {
         ({ goal, objective } = guideOnFoot());
       } else if (activeVehicle) {
-        const home = (activeVehicle.id === 'car' ? world.anchors.carSpawn : world.anchors.bikeSpawn).pos;
-        if (Math.hypot(activeVehicle.position.x - home[0], activeVehicle.position.z - home[2]) > 25) {
+        const home = { car: world.anchors.carSpawn, bike: world.anchors.bikeSpawn, friend: FRIEND_CAR_SPAWN }[activeVehicle.id].pos;
+        if (!store.hasKey('friend') && !friend.riding) {
+          goal = { ...friend.position, y: 0, color: '#7ee081', height: 3.2 };
+          objective = 'Visit your friend: follow the green marker';
+        } else if (Math.hypot(activeVehicle.position.x - home[0], activeVehicle.position.z - home[2]) > 25) {
           goal = { x: home[0], y: home[1], z: home[2], color: '#7ee081', height: 3.2 };
-          objective = 'Head home: follow the green marker or the HOME pin on the map';
+          objective = activeVehicle.id === 'friend'
+            ? 'Enjoy the drive. The green marker leads back to your friend'
+            : 'Head home: follow the green marker or the HOME pin on the map';
         }
       }
       guide.update(goal, elapsed);
@@ -562,8 +631,9 @@ function bootstrap(): void {
         playerYaw: mapYaw,
         carPos: { x: car.position.x, y: car.position.y, z: car.position.z },
         bikePos: { x: bike.position.x, y: bike.position.y, z: bike.position.z },
+        friendCarPos: { x: friendCar.position.x, y: friendCar.position.y, z: friendCar.position.z },
         keyLocation: 'desk',
-        activity: rest && (rest.spec.kind !== 'bed' || rest.asleep) ? REST[rest.spec.kind].activity : null,
+        activity: rest && (rest.spec.kind !== 'bed' || rest.asleep) ? REST[rest.spec.kind].activity : driving === 'friend' ? 'Driving XEV 9S' : null,
       },
       hasStarted
     );
