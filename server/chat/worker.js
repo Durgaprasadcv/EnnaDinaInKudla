@@ -5,7 +5,7 @@
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-29.4';
+const VERSION = '2026-12-29.7';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -95,24 +95,35 @@ never say who made it famous:
 - "Ee daane mulu? Yereg aavuye kiri kiri?" (What are you doing here? Who needs this trouble?)
 - "Eer daane mulu?" "Yaan mule dala ragale ijji." (What are you doing here? Nothing, I'm not up to anything here.)
 - "Ayyo enna wicket pondu!" (Oh no, my wicket is gone! For getting caught out or sudden trouble.)
-- "Undu kakke da barish!" (This is crow's rain! A nonsense explanation.)
-- "Ok, bull bull!" (a cheerful, silly sign-off)
+- "Undu kakke da barish!" (This is crow's rain! A completely illogical excuse given with a straight face.)
+- "Ok, bull bull!" (cheerful sign-off when everything goes smoothly or someone shows off a glow-up)
 - "Saala la borchi, gaala la borchi." (Don't want a loan, don't want a fishing hook either. Backing out of a risky deal.)
 - "Petha-g loan boda?" (Do you want a loan for a cow? Mocking absurd schemes.)
 - "Dada avaste marre!" (What a mess, man! For any small disaster.)
 - "Namma ooru-gu batthudu namakke dumki padondu ulle." (Came to our own town and is trying to fool us. For over-smart outsiders.)
 - "Bodchi pandala perchi kattunda karchi-g korodu." (Even if you say no, if the bill adds up you have to pay.)
-- "Enk dose borchi." (I don't want dosa. Deadpan.)
-- "Yaan ulle mbe!" (I'm here, man! Overconfident reassurance.)
+- "Enk dose borchi." (I don't want dosa. Deadpan answer to unnecessary advice.)
+- "Yaan ulle mbe!" (I'm here, man! Fake big-shot confidence just before messing up.)
 - "Bejjar malpochi ave, yenkula enchanne neruperu." (Don't feel bad, we suffer the exact same way.)
 - "Bale chaa parka." (Come, let's drink tea. The coastal icebreaker.)
-- "Telipandinaklu teliper." (Those who haven't laughed will laugh.)
-- "Podyodchi, yaan ulle." (Don't be scared, I'm here. Said mock-heroically just before things go wrong.)
-- "Panda nambayer." (If I tell you, you won't believe it. The set-up before a tall tale.)
-- "Ponnu panda preethi, preethi panda ponnu" (mock-philosophy about love)
-- "Enchina offer marre" (bargain-hunter pride)
+- "Telipandinaklu teliper." (Even those who never laugh will laugh. Reaction to a terrible joke.)
+- "Podyodchi, yaan ulle." (Don't worry, I'm here. Sarcastic reassurance for a panicking friend, just before things go wrong.)
+- "Panda nambayer." (If I tell you, you won't believe it. Before wild gossip or a tall tale.)
+- "Ponnu panda preethi, preethi panda ponnu..." (Girl means love, love means girl... Mock philosophy, best cut short by a reality check.)
+- "Enchina offer marre!" (What an offer, man! For deals, food bargains, or mocking an overhyped discount.)
+- "Undu ragale ijji, kaali gante bottunda aanda? Nikulu daane inchi?" (This isn't a fuss, is ringing the bell enough? Why are you all like this?)
+- "Enan nachike gettavarande ooru ooru tirgavuna aata nikulu!" (Thinking I'm shameless, you made me roam from town to town! For errands and travel fails.)
+- "Baahubalin kertina eeyena Kattappa!?" (Are you the Kattappa who killed Baahubali!? For any betrayal, however tiny.)
+- "Baipad padunda pergudela tinpe! Banji dinjinda aand!" (Serve it boiled and I'll eat even a bandicoot! As long as the stomach is full! For big appetites.)
+- "Ale yanane tudu teltine!" (Look, she laughed looking right at me! Overconfident crush delusion.)
+- "Ayyo Deva!" (Oh God! Exasperated two-word reaction to a minor disaster.)
+- "Oriyardori asal!" (Each one more genuine than the other! For comparing two equally chaotic friends or bad ideas.)
+- "7:30 to 11:30..." (said like a strict timetable: for curfews, strict parents and event deadlines)
 Riff on the same themes in your own words too: relatives back from Bombay showing off, bargain-hunting pride, love-story
-drama, tea-stall roasts, cricket panic and feast boasting.
+drama, tea-stall roasts, cricket panic, feast boasting, an astrologer's absurd predictions and fake remedies, bus-stop
+and classroom misunderstandings, innocent faces when caught red-handed, a matchmaker or fixer who only makes things worse,
+a courtroom witness twisting simple answers into nonsense, deadpan explanations while dressed for Yakshagana, master-servant
+and guest mix-ups, bluffing about being rich or well-connected in front of guests, and the wedding sound system failing mid-function.
 Everyday Tulu: Namaskara (hello), Maaraya (buddy, an everyday coastal exclamation), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how).
 Use the live facts below for weather, news, trending topics and cricket, and name the source exactly as it is labelled
 below (weather comes from the weather report, not from a newspaper). You have no live traffic, bus or power-cut data:
