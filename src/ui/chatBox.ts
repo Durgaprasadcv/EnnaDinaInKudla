@@ -25,6 +25,8 @@ export class ChatBox {
   private replies: Reply[] = [];
   private timer = 0;
   private readonly history = new Map<string, Array<{ me: string; them: string }>>();
+  /** Everything said lately, buttons included, so a typed "why?" makes sense to the backend. */
+  private said: Array<{ me: string; them: string }> = [];
   private misses = 0;
 
   constructor(root: HTMLElement, private readonly onOpenChange: (open: boolean) => void, private readonly speak: (text: string, who: Voice) => void) {
@@ -91,6 +93,7 @@ export class ChatBox {
       this.say('You', turn.me);
       this.say(who, turn.them);
     }
+    this.said = [...(this.history.get(who) ?? []).slice(-2), { me: '', them: `${opening[0]} [${opening[1]}]` }];
     this.panel.hidden = false;
     this.onOpenChange(true);
     this.line(who, opening);
@@ -133,6 +136,7 @@ export class ChatBox {
   private pick(reply: Reply): void {
     this.replies = this.replies.filter((r) => r !== reply);
     this.line('You', reply.you);
+    this.said.push({ me: `${reply.you[0]} [${reply.you[1]}]`, them: `${reply.them[0]} [${reply.them[1]}]` });
     this.choicesEl.replaceChildren();
     this.panel.focus({ preventScroll: true }); // keeps the keys here, not walking the player away
     this.timer = window.setTimeout(() => {
@@ -154,7 +158,7 @@ export class ChatBox {
   private async send(): Promise<void> {
     const text = this.input.value.trim();
     if (!text || this.sendBtn.disabled) return;
-    const { who } = this;
+    const { who, said } = this;
     const turns = this.history.get(who) ?? [];
     this.input.value = '';
     this.sendBtn.disabled = true;
@@ -164,12 +168,13 @@ export class ChatBox {
       const res = await fetch(this.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ who, text, history: turns.slice(-3) }),
+        body: JSON.stringify({ who, text, history: said.slice(-6) }),
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) throw new Error(String(res.status));
       const { reply } = (await res.json()) as { reply: string };
       line.textContent = reply;
+      said.push({ me: text, them: reply });
       if (this.isOpen && this.who === who) this.speak(reply, voiceOf(who));
       this.history.set(who, [...turns, { me: text, them: reply }].slice(-6));
     } catch {
