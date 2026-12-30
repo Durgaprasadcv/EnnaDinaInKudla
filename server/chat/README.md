@@ -22,4 +22,15 @@ expect some mistakes; the prompt tells them to use English rather than borrow Ka
 Players can teach: typing `Barpundu [I am coming]` (or `teach: Barpundu = I am coming`) keeps the sentence in their own browser (up to 40) and sends it with
 each message; `forget: Barpundu` removes it and `teach:` lists them. For Tulu everyone should get, add it to "Everyday Tulu"
 in `worker.js`, and any new words to the list in `src/core/tuluSpeech.ts`.
+
+## Shared vocabulary
+
+After teaching a sentence, a player can tap "Share with everyone". It waits, without a name, until the owner approves it at
+`<backend address>/review`; then every character uses it. The owner can also add, correct and delete sentences there, and block
+more words. Common bad words are always refused (`src/core/badWords.ts`), in chat, teaching, sharing and the AI's answers.
+
+To set it up, in this folder: `npx wrangler d1 create kudla-words`, put the id it prints in `wrangler.toml`, run
+`npx wrangler d1 execute kudla-words --remote --file schema.sql`, set a password of 12 or more characters with
+`npx wrangler secret put OWNER_KEY`, then deploy. Without it, chat works as before and sharing says it is not ready.
+
 Check: `node tests/chat.check.mjs` from the project root.

@@ -1,0 +1,173 @@
+// The shared vocabulary: players suggest, the owner approves on /review, and every character uses what was approved.
+import { hasBadWord } from '../../src/core/badWords.ts';
+
+const MAX_WAITING = 200, MAX_APPROVED = 500, MIN_KEY = 12;
+const PER_MESSAGE = 25; // approved sentences sent to the AI with one message
+const FRESH = 60_000;
+
+export const clean = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+/** [tulu, meaning] tidied to the limits in src/core/taught.ts, or null. */
+export const pairOf = (tulu, meaning) => {
+  const pair = [clean(tulu, 120), clean(meaning, 160)].map((s) => s.replace(/"/g, "'"));
+  return pair[0] && pair[1] ? pair : null;
+};
+const bare = (tulu) => tulu.toLowerCase().replace(/[\s.!?]+$/, '');
+
+let cache = { phrases: [], blocked: [], at: -Infinity };
+
+/** Approved sentences and the owner's blocked words; empty while the list is not set up or not reachable. */
+export async function sharedWords(env, now) {
+  if (!env.DB) return { phrases: [], blocked: [] };
+  if (now - cache.at < FRESH) return cache;
+  try {
+    const [phrases, blocked] = await Promise.all([
+      env.DB.prepare('SELECT tulu, meaning FROM phrases WHERE approved = 1 ORDER BY id DESC').all(),
+      env.DB.prepare('SELECT word FROM blocked').all(),
+    ]);
+    cache = { phrases: phrases.results.map((p) => [p.tulu, p.meaning]), blocked: blocked.results.map((b) => b.word), at: now };
+  } catch (error) {
+    console.log(`shared words: ${error.message}`);
+    cache = { ...cache, at: now }; // keep the last good list, and do not ask again for a minute
+  }
+  return cache;
+}
+
+const tokens = (text) => new Set((text.toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) ?? []));
+/** The sentences that share words with the chat, best first, then the newest. */
+export function relevant(phrases, said) {
+  const heard = tokens(said);
+  return phrases.map((pair) => ({ pair, score: [...tokens(pair.join(' '))].filter((t) => heard.has(t)).length }))
+    .sort((a, b) => b.score - a.score).slice(0, PER_MESSAGE).map((p) => p.pair);
+}
+
+/** POST /share { tulu, meaning }: waits for the owner. No name or address is kept with it. */
+export async function share(body, request, env, now, answer) {
+  if (!env.DB) return answer(503, { error: 'not set up' });
+  if (env.SHARE_LIMIT) {
+    const { success } = await env.SHARE_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
+    if (!success) return answer(429, { error: 'slow down' });
+  }
+  const pair = pairOf(body?.tulu, body?.meaning);
+  if (!pair) return answer(400, { error: 'needs a sentence and its meaning' });
+  const text = pair.join(' ');
+  if (hasBadWord(text, (await sharedWords(env, now)).blocked)) return answer(422, { error: 'bad word' });
+  if (/https?:|www\.|@|(?:\d[\s-]*){6,}/i.test(text)) return answer(422, { error: 'no links or numbers' });
+  const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM phrases WHERE approved = 0').first();
+  if (n >= MAX_WAITING) return answer(507, { error: 'full' });
+  const { meta } = await env.DB.prepare('INSERT OR IGNORE INTO phrases (tulu, meaning, bare, at) VALUES (?, ?, ?, ?)').bind(...pair, bare(pair[0]), now).run();
+  return answer(200, { known: meta.changes === 0 });
+}
+
+const digest = async (text) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+/** Compares every byte, so the time taken says nothing about the password. */
+async function isOwner(request, env) {
+  const given = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+  let sent;
+  try { sent = decodeURIComponent(given); } catch { return false; }
+  const [a, b] = await Promise.all([digest(sent), digest(env.OWNER_KEY)]);
+  return a.reduce((diff, byte, i) => diff | (byte ^ b[i]), 0) === 0;
+}
+
+/** POST /review { do, ... } with the owner's password. Always answers with the lists as they are now. */
+export async function review(body, request, env, now, answer) {
+  if (!env.DB || (env.OWNER_KEY ?? '').length < MIN_KEY) return answer(503, { error: `not set up: needs the database and an OWNER_KEY of ${MIN_KEY} or more characters` });
+  if (env.REVIEW_LIMIT) {
+    const { success } = await env.REVIEW_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
+    if (!success) return answer(429, { error: 'too many tries, wait a minute' });
+  }
+  if (!(await isOwner(request, env))) return answer(401, { error: 'wrong password' });
+
+  const run = (sql, ...values) => env.DB.prepare(sql).bind(...values).run();
+  const id = Number(body?.id);
+  if (body?.do === 'save') { // approve or correct a sentence, or add one of your own
+    const pair = pairOf(body.tulu, body.meaning);
+    if (!pair) return answer(400, { error: 'needs a sentence and its meaning' });
+    if (hasBadWord(pair.join(' '), (await sharedWords(env, now)).blocked)) return answer(422, { error: 'that has a blocked word' });
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM phrases WHERE approved = 1 AND id <> ?').bind(id || 0).first();
+    if (n >= MAX_APPROVED) return answer(507, { error: `the shared list is full (${MAX_APPROVED})` });
+    const twin = await env.DB.prepare('SELECT id FROM phrases WHERE bare = ? AND id <> ?').bind(bare(pair[0]), id || 0).first();
+    if (twin && id) return answer(409, { error: 'that sentence is already on a list' });
+    if (id || twin) await run('UPDATE phrases SET tulu = ?, meaning = ?, bare = ?, approved = 1 WHERE id = ?', ...pair, bare(pair[0]), id || twin.id);
+    else await run('INSERT INTO phrases (tulu, meaning, bare, approved, at) VALUES (?, ?, ?, 1, ?)', ...pair, bare(pair[0]), now);
+  } else if (body?.do === 'delete') {
+    await run('DELETE FROM phrases WHERE id = ?', id || 0);
+  } else if (body?.do === 'block' || body?.do === 'unblock') {
+    const word = clean(body.word, 40).toLowerCase();
+    if (!word) return answer(400, { error: 'type a word' });
+    await run(body.do === 'block' ? 'INSERT OR IGNORE INTO blocked (word) VALUES (?)' : 'DELETE FROM blocked WHERE word = ?', word);
+  } else if (body?.do !== 'list') return answer(400, { error: 'unknown action' });
+
+  cache = { ...cache, at: -Infinity }; // other Cloudflare machines follow within a minute
+  const all = (await env.DB.prepare('SELECT id, tulu, meaning, approved FROM phrases ORDER BY id DESC').all()).results;
+  const { blocked } = await sharedWords(env, now);
+  return answer(200, { waiting: all.filter((p) => !p.approved), approved: all.filter((p) => p.approved), blocked });
+}
+
+/** GET /review: the owner's page. It holds nothing until the password is accepted. */
+export function reviewPage() {
+  const nonce = crypto.randomUUID();
+  return new Response(PAGE.replaceAll('NONCE', nonce), { headers: {
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+  } });
+}
+
+const PAGE = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shared Tulu</title>
+<style nonce="NONCE">
+  body { margin: 0 auto; padding: 20px 16px 60px; max-width: 760px; background: #101a20; color: #f3efe6; font: 16px/1.45 system-ui, sans-serif; }
+  h1 { color: #ffd27d; font-size: 24px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 28px 0 8px; }
+  p { color: #c3d0d4; margin: 4px 0 12px; } [hidden] { display: none !important; }
+  form, li { display: flex; flex-wrap: wrap; gap: 8px; } ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 10px 0; border-top: 1px solid #2c3f48; }
+  input { flex: 1 1 200px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47606a; border-radius: 10px; background: #0f191e; color: inherit; font: inherit; }
+  button { min-height: 44px; padding: 0 16px; border: 1px solid #47606a; border-radius: 10px; background: #1d3c45; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.go { background: #f1cb83; border-color: #f1cb83; color: #1c292b; }
+  :focus-visible { outline: 2px solid #ffd27d; outline-offset: 2px; }
+  #status { position: sticky; top: 0; margin: 0; padding: 6px 0; min-height: 24px; background: #101a20; color: #ffd27d; }
+  #blocked { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } #blocked li { padding: 0; border: 0; }
+</style></head><body>
+<h1>Shared Tulu</h1>
+<p id="status" role="status"></p>
+<form id="login"><input id="key" type="password" autocomplete="current-password" aria-label="Password" placeholder="Password" required><button class="go">Open</button></form>
+<main id="lists" hidden>
+  <h2>Add a sentence for everyone</h2>
+  <form id="add"><input id="tulu" maxlength="120" placeholder="Tulu" aria-label="Tulu" required><input id="meaning" maxlength="160" placeholder="Meaning" aria-label="Meaning" required><button class="go">Add</button></form>
+  <h2 id="waiting-title"></h2><p>Correct the text if needed, then approve it.</p><ul id="waiting"></ul>
+  <h2 id="approved-title"></h2><ul id="approved"></ul>
+  <h2>Blocked words</h2><p>Common bad words are always blocked. Add others here, such as local ones. Tap a word to unblock it.</p>
+  <form id="block"><input id="word" maxlength="40" aria-label="Word to block" placeholder="Word to block" required><button>Block</button></form><ul id="blocked"></ul>
+</main>
+<script nonce="NONCE">
+  const $ = (id) => document.getElementById(id);
+  let key = '';
+  async function send(body, done) {
+    $('status').textContent = 'Working…';
+    let data;
+    try {
+      const res = await fetch('/review', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + encodeURIComponent(key) }, body: JSON.stringify(body) });
+      data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+    } catch (error) { $('status').textContent = 'Not done: ' + error.message; return false; }
+    $('login').hidden = true; $('lists').hidden = false;
+    $('waiting-title').textContent = 'Waiting for you (' + data.waiting.length + ')';
+    $('approved-title').textContent = 'Everyone has these (' + data.approved.length + ')';
+    $('waiting').replaceChildren(...data.waiting.map((p) => row(p, 'Approve')));
+    $('approved').replaceChildren(...data.approved.map((p) => row(p, 'Save')));
+    $('blocked').replaceChildren(...data.blocked.map((word) => { const li = document.createElement('li'); li.append(button(word + ' ×', () => send({ do: 'unblock', word }, 'Unblocked.'))); return li; }));
+    $('status').textContent = done;
+    return true;
+  }
+  const button = (text, click) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = click; return b; };
+  const field = (value, label, max) => { const i = document.createElement('input'); i.value = value; i.maxLength = max; i.setAttribute('aria-label', label); return i; };
+  function row(p, ok) {
+    const li = document.createElement('li'), tulu = field(p.tulu, 'Tulu', 120), meaning = field(p.meaning, 'Meaning', 160);
+    const save = button(ok, () => send({ do: 'save', id: p.id, tulu: tulu.value, meaning: meaning.value }, ok === 'Save' ? 'Saved.' : 'Approved. Everyone gets it within a minute.'));
+    if (ok !== 'Save') save.className = 'go';
+    li.append(tulu, meaning, save, button('Delete', () => { if (ok !== 'Save' || confirm('Remove "' + p.tulu + '" for everyone?')) send({ do: 'delete', id: p.id }, 'Deleted.'); }));
+    return li;
+  }
+  $('login').onsubmit = (e) => { e.preventDefault(); key = $('key').value; send({ do: 'list' }, ''); };
+  $('add').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'save', tulu: $('tulu').value, meaning: $('meaning').value }, 'Added for everyone.')) e.target.reset(); };
+  $('block').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'block', word: $('word').value }, 'Blocked.')) e.target.reset(); };
+</script></body></html>`;

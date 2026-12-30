@@ -1,5 +1,5 @@
 import type { Voice } from '../core/audio';
-import { loadTaught, saveTaught, teach } from '../core/taught';
+import { loadTaught, parseTaught, saveTaught, setShared, teach } from '../core/taught';
 import { GOODBYE, type Line, type Reply } from '../world/talk';
 import { ENGLISH } from '../core/tuluSpeech';
 import './chatBox.css';
@@ -7,6 +7,13 @@ import './chatBox.css';
 const CHOICES = 3; // shown at once, besides goodbye
 
 const FALLBACK = ['“Gottuji” — I don\'t know that one. Ask me later!', '“Encha ullar?” — How are you? My mind is on tea just now.'];
+
+const SHARE_PROBLEMS: Record<string, string> = {
+  422: 'This one cannot be shared: no bad words, links or phone numbers.',
+  429: 'That is a lot at once. Wait a minute, then tap again.',
+  503: 'Sharing is not ready yet.',
+  507: 'Too many are waiting for approval. Try another day.',
+};
 
 const voiceOf = (name: string): Voice => (/ajja/i.test(name) ? 'old man' : /akka/i.test(name) ? 'woman' : 'man');
 
@@ -53,7 +60,8 @@ export class ChatBox {
     this.nameEl = this.panel.querySelector('b')!;
     this.logEl = this.panel.querySelector('.chat-log')!;
     this.choicesEl = this.panel.querySelector('.chat-choices')!;
-    if (!this.enabled) for (const el of this.panel.querySelectorAll<HTMLElement>('.chat-row, .chat-note')) el.hidden = true;
+    if (this.enabled) void this.loadShared();
+    else for (const el of this.panel.querySelectorAll<HTMLElement>('.chat-row, .chat-note')) el.hidden = true;
     this.input = this.panel.querySelector('input')!;
     this.sendBtn = this.panel.querySelector('[type=submit]')!;
     root.appendChild(this.panel);
@@ -179,6 +187,45 @@ export class ChatBox {
     line.appendChild(button);
   }
 
+  /** Under a sentence just taught: offer it to every player. It waits for the owner's approval. */
+  private offerShare(line: HTMLElement): void {
+    const [tulu, meaning] = this.taught.at(-1)!;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chat-fix';
+    button.textContent = 'Share with everyone';
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      button.textContent = 'Sending…';
+      try {
+        const res = await fetch(new URL('/share', this.url), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tulu, meaning }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const { known } = (await res.json()) as { known?: boolean };
+        if (!res.ok) throw new Error(String(res.status));
+        button.textContent = known ? 'Someone already shared this one.' : 'Sent. Everyone gets it once it is approved.';
+      } catch (error) {
+        const why = error instanceof Error ? error.message : '';
+        button.textContent = SHARE_PROBLEMS[why] ?? 'Not sent. Tap to try again.';
+        button.disabled = why in SHARE_PROBLEMS && why !== '429';
+      }
+    });
+    line.appendChild(button);
+  }
+
+  /** The approved sentences, so the voice says them as Tulu. The backend gives them to the AI itself. */
+  private async loadShared(): Promise<void> {
+    try {
+      const res = await fetch(new URL('/words', this.url), { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) return;
+      const { phrases } = (await res.json()) as { phrases?: unknown };
+      setShared(parseTaught(JSON.stringify(phrases ?? []), 500), this.taught);
+    } catch { /* chat works without them */ }
+  }
+
   private async send(): Promise<void> {
     let text = this.input.value.trim();
     if (!text || this.sendBtn.disabled) return;
@@ -197,7 +244,8 @@ export class ChatBox {
         this.fixing = lesson.tulu ? null : this.fixing;
         if (!this.fixing) this.input.value = ''; // a correction that did not work stays there to finish
         this.say('You', text);
-        this.say(who, reply);
+        const said = this.say(who, reply);
+        if (lesson.tulu) this.offerShare(said);
         if (lesson.tulu) this.speak(lesson.tulu, voiceOf(who));
         return;
       }
@@ -210,6 +258,7 @@ export class ChatBox {
     this.sendBtn.disabled = true;
     const mine = this.say('You', text);
     if (learned) mine.appendChild(document.createElement('small')).textContent = learned;
+    if (lesson?.tulu) this.offerShare(mine);
     const line = this.say(who, '…');
     try {
       const res = await fetch(this.url, {
@@ -219,8 +268,14 @@ export class ChatBox {
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) throw new Error(String(res.status));
-      const { reply } = (await res.json()) as { reply: string };
+      const { reply, blocked } = (await res.json()) as { reply: string; blocked?: boolean };
       line.textContent = reply;
+      if (blocked) { // a word the owner blocked: not remembered, not part of the chat
+        if (lesson?.tulu) saveTaught(this.taught = this.taught.filter(([tulu]) => tulu !== lesson.tulu));
+        mine.remove();
+        this.sendBtn.disabled = false;
+        return;
+      }
       const turn = { me: text, them: reply };
       said.push(turn);
       if (!ENGLISH.test(reply.replace(/\[[^\]]*\]/g, ''))) this.offerFix(line, turn);
