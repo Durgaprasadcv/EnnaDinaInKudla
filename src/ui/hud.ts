@@ -128,7 +128,7 @@ export class Hud {
               <kbd>Z X</kbd><span>Left / right indicator</span>
               <kbd>G</kbd><span>Friend in / out when stopped</span>
               <kbd>T</kbd><span>Time of day</span>
-              <kbd>M</kbd><span>Sound on / off</span>
+              <kbd>M</kbd><span data-sound>Sound: </span>
               <kbd>Esc</kbd><span>Pause</span>
               <kbd>R</kbd><span>Back to desk</span>
               </div>

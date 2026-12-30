@@ -627,7 +627,9 @@ function bootstrap(map: MapWorld | null): void {
     }
     // Mute (M) also works while paused
     if (inputState.mutePressed) {
-      store.showNotice(audio.toggleMute() ? 'Sound off (M)' : 'Sound on (M)');
+      const muted = audio.toggleMute();
+      store.showNotice(muted ? 'Sound off (M)' : 'Sound on (M)');
+      document.body.classList.toggle('muted', muted); // the pause menu shows on or off
     }
 
     if (!store.paused) {

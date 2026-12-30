@@ -557,3 +557,7 @@ body {
 .tour-toggle input {
   accent-color: var(--hud-gold);
 }
+
+/* The menu is always silent, so it has to say whether sound is on */
+[data-sound]::after { content: 'on'; color: #9af3a0; }
+.muted [data-sound]::after { content: 'off'; color: #ff9d8a; }
