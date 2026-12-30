@@ -9,6 +9,8 @@ export type Line = readonly [tulu: string, english: string];
 export interface Reply {
   you: Line;
   them: Line;
+  /** Something they really hand you. */
+  gives?: 'chai' | 'milk';
 }
 
 export const GREETINGS: readonly Line[] = [
@@ -48,7 +50,7 @@ export function repliesTo(line: Line): Reply[] {
 }
 
 /** Ordering at a shop: "<item> korle" is "<item>, please". */
-export const order = (item: string, english: string, answer: Line = ['Dettonle. Yedde undu!', "Here, take it. It's good!"]): Reply => ({ you: [`${item} korle.`, `${english}, please.`], them: answer });
+export const order = (item: string, english: string, answer: Line = ['Dettonle. Yedde undu!', "Here, take it. It's good!"], gives?: Reply['gives']): Reply => ({ you: [`${item} korle.`, `${english}, please.`], them: answer, gives });
 
 /** Kannada letters for the phrases above, by word. Words that are missing are read from their English letters. */
 const SCRIPT: Record<string, string> = {
@@ -57,7 +59,7 @@ const SCRIPT: Record<string, string> = {
   eer: 'ಈರ್', thikudu: 'ತಿಕ್ಕುದು', mast: 'ಮಸ್ತ್', santosha: 'ಸಂತೋಷ', kuda: 'ಕುಡ', bale: 'ಬಲೆ', yedde: 'ಎಡ್ಡೆ', dala: 'ದಾಲ', ijji: 'ಇಜ್ಜಿ',
   solmelu: 'ಸೊಲ್ಮೆಲು', onthe: 'ಒಂತೆ', aavad: 'ಆವಡ್', korle: 'ಕೊರ್ಲೆ', dettonle: 'ದೆತ್ತೊನ್ಲೆ', undu: 'ಉಂಡು', bodu: 'ಬೋಡು', kullule: 'ಕುಳ್ಳುಲೆ',
   chaa: 'ಚಾ', niiru: 'ನೀರ್', goli: 'ಗೋಲಿ', soda: 'ಸೋಡಾ', chikki: 'ಚಿಕ್ಕಿ', buns: 'ಬನ್ಸ್', chips: 'ಚಿಪ್ಸ್', banana: 'ಬನಾನಾ', neer: 'ನೀರ್', dosa: 'ದೋಸೆ', baje: 'ಬಜೆ', fish: 'ಫಿಶ್', fry: 'ಫ್ರೈ',
-  onji: 'ಒಂಜಿ', nimisha: 'ನಿಮಿಷ', unthule: 'ಉಂತುಲೆ', bus: 'ಬಸ್', barpe: 'ಬರ್ಪೆ', poyi: 'ಪೋಯಿ',
+  per: 'ಪೇರ್', onji: 'ಒಂಜಿ', nimisha: 'ನಿಮಿಷ', unthule: 'ಉಂತುಲೆ', bus: 'ಬಸ್', barpe: 'ಬರ್ಪೆ', poyi: 'ಪೋಯಿ',
 };
 
 /** The hand-written Kannada spelling of one Tulu word from the lines above, if there is one. */

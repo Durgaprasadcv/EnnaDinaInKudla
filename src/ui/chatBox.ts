@@ -27,6 +27,8 @@ export class ChatBox {
   private readonly history = new Map<string, Array<{ me: string; them: string }>>();
   /** Everything said lately, buttons included, so a typed "why?" makes sense to the backend. */
   private said: Array<{ me: string; them: string }> = [];
+  /** Set by the game: you chose this reply, which may hand you something. */
+  picked: (reply: Reply) => void = () => {};
   private misses = 0;
 
   constructor(root: HTMLElement, private readonly onOpenChange: (open: boolean) => void, private readonly speak: (text: string, who: Voice) => void) {
@@ -141,6 +143,7 @@ export class ChatBox {
     this.panel.focus({ preventScroll: true }); // keeps the keys here, not walking the player away
     this.timer = window.setTimeout(() => {
       this.line(this.who, reply.them);
+      this.picked(reply);
       if (reply === GOODBYE) this.timer = window.setTimeout(() => this.close(), 1600);
       else this.offer();
     }, 1100);

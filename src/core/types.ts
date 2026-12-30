@@ -127,7 +127,7 @@ export interface WallOpening {
 /** Somewhere to sit or lie down. The eye rests eyeHeight above seat.pos; seat.yaw and pitch are the first look. */
 export interface SeatSpec {
   id: string;
-  kind: 'tv' | 'chair' | 'swing' | 'bed';
+  kind: 'tv' | 'chair' | 'swing' | 'bed' | 'beach';
   seat: Anchor;
   stand: Anchor; // where the player gets up
   eyeHeight: number;

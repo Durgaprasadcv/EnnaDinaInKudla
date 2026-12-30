@@ -14,6 +14,8 @@ export interface HouseBuildResult {
   setSwingAngle: (rad: number) => void;
   swingPivotY: number;
   kitchen: Kitchen;
+  lights: { on: () => boolean; toggle: () => void };
+  fan: { on: () => boolean; toggle: () => void };
 }
 
 const SWING_ROPE_TOP = 3; // above the terrace floor
@@ -696,8 +698,11 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
   group.add(fan);
 
   // --- Lights (plus the screen glow in buildDesk) ---
+  const lamps: Array<{ light: THREE.PointLight; intensity: number }> = [];
+  let lightsOn = true, fanOn = true, fanSpeed = 2.1;
   for (const [x, z, intensity, range] of [[4.6, -10, 3.5, 8], [5, -7.7, 2, 5], [4.6, -5, 2.5, 8], [10.1, -8.6, 9, 12], [1, -1, 2.5, 10]]) {
     const light = new THREE.PointLight('#fff1d6', intensity, range);
+    lamps.push({ light, intensity });
     light.position.set(x, topY - 0.35, z);
     addBox(group, 0.36, 0.065, 0.24, x, topY - 0.07, z, '#fcf4de', { castShadow: false });
     group.add(light);
@@ -722,7 +727,8 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
         door.amount = THREE.MathUtils.damp(door.amount, nearby ? 1 : 0, nearby ? 14 : 7, dt);
         door.setOpen(door.amount);
       }
-      fan.rotation.y = time * 2.1;
+      fanSpeed = THREE.MathUtils.damp(fanSpeed, fanOn ? 2.1 : 0, 1.2, dt);
+      fan.rotation.y += fanSpeed * dt;
       tv.update(time);
       kitchen.update(time);
     },
@@ -732,5 +738,13 @@ export function buildHouse(layout: HouseLayoutSpec): HouseBuildResult {
     },
     swingPivotY: floorY + SWING_ROPE_TOP,
     kitchen,
+    lights: {
+      on: () => lightsOn,
+      toggle: () => {
+        lightsOn = !lightsOn;
+        for (const { light, intensity } of lamps) light.intensity = lightsOn ? intensity : 0;
+      },
+    },
+    fan: { on: () => fanOn, toggle: () => { fanOn = !fanOn; } },
   };
 }

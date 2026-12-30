@@ -12,6 +12,7 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private sea!: GainNode;
+  private rain!: GainNode;
   private engineOsc!: OscillatorNode;
   private engineGain!: GainNode;
   private engineFilter!: BiquadFilterNode;
@@ -50,6 +51,13 @@ export class GameAudio {
     lfoAmt.gain.value = 0.12;
     lfo.connect(lfoAmt).connect(this.sea.gain);
     noise.connect(lp).connect(this.sea).connect(this.master);
+    // Rain: the same noise, but only its hiss
+    const hiss = ctx.createBiquadFilter();
+    hiss.type = 'highpass';
+    hiss.frequency.value = 900;
+    this.rain = ctx.createGain();
+    this.rain.gain.value = 0;
+    noise.connect(hiss).connect(this.rain).connect(this.master);
     noise.start();
     lfo.start();
 
@@ -151,6 +159,48 @@ export class GameAudio {
       if (night) this.cricket(t);
       else this.bird(t);
     }
+  }
+
+  /** 0 dry to 1 pouring; softer from indoors. */
+  setRain(level: number): void {
+    if (this.ctx) this.rain.gain.setTargetAtTime(level * 1.6, this.ctx.currentTime, 0.4);
+  }
+
+  /** A temple bell: a few pure tones that ring on, the high ones fading first. */
+  bell(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [[1, 0.16, 3.6], [2.01, 0.09, 2.6], [2.76, 0.07, 1.8], [5.4, 0.04, 0.8]].forEach(([ratio, loud, lasts]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 620 * ratio;
+      g.gain.setValueAtTime(loud, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + lasts);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + lasts);
+    });
+  }
+
+  meow(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime, o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(520, t);
+    o.frequency.linearRampToValueAtTime(760, t + 0.16);
+    o.frequency.linearRampToValueAtTime(430, t + 0.6);
+    f.type = 'bandpass';
+    f.Q.value = 3;
+    f.frequency.setValueAtTime(900, t);
+    f.frequency.linearRampToValueAtTime(1900, t + 0.2);
+    f.frequency.linearRampToValueAtTime(800, t + 0.6);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+    o.connect(f).connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + 0.65);
   }
 
   horn(vehicle: VehicleId): void {

@@ -19,7 +19,19 @@ export interface Kitchen {
   lift: () => number;
   /** Leaving in a vehicle: food stays home, dirty dishes go in the basin. True if something was put down. */
   putDown: () => boolean;
+  holding: () => string | null;
+  /** Something bought at a shop. */
+  buy: (what: 'chai' | 'milk') => void;
+  /** Hand your glass of chai to someone, who gives back an empty one. */
+  shareChai: () => void;
+  /** Pour the milk you are carrying; false without any. */
+  pourMilk: () => boolean;
+  /** Milk in the fridge, and whether there is more in your bag. */
+  stock: () => { milk: number; bag: boolean };
+  setStock: (stock: { milk: number; bag: boolean }) => void;
 }
+
+const FULL_FRIDGE = 3; // helpings of milk
 
 type Dish = 'chai' | 'maggi';
 type Carried = 'milk' | 'packet' | Dish | 'dirty chai' | 'dirty maggi';
@@ -127,6 +139,9 @@ export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
   let tapOn = false;
   let hands: Carried | null = null;
   let helpings = 0;
+  let borrowed = false; // the tea shop's glass goes back to the shop
+  let milkLeft = FULL_FRIDGE;
+  let bag = false;
   let pot: Dish | null = null;
   let readyAt = 0;
   let basin: Dish[] = []; // dirty, or washed and waiting for the rack
@@ -151,8 +166,18 @@ export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
     if (!dish || now - liftedAt < 0.9) return;
     liftedAt = now;
     if (--helpings > 0) return;
+    if (borrowed) {
+      hands = null;
+      borrowed = false;
+      kitchen.notify('Ahh, good chaa! You gave the glass back');
+      return;
+    }
     hands = `dirty ${dish}`;
     kitchen.notify(`${dish === 'chai' ? 'Ahh, good chai' : 'That was tasty'}. Now take the ${WARE[dish]} to the basin`);
+  };
+  const useMilk = (): void => {
+    hands = null;
+    if (--milkLeft === 0 && !bag) kitchen.notify('That was the last of the milk. Buy some at Kudla Stores, near the tea shop');
   };
   /** What the stove would cook with what you are holding. */
   const ingredient = (): Dish | null => (hands === 'milk' ? 'chai' : hands === 'packet' ? 'maggi' : null);
@@ -165,10 +190,15 @@ export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
         kind: 'kitchen',
         position: { x: 8.1, y: floorY + 1, z: -5.4 },
         radius: 1.8,
-        getPrompt: () => (hands === 'milk' ? 'E — Put the milk back' : !fridgeOpen ? 'E — Open fridge' : hands ? 'E — Close fridge' : 'E — Take milk for chai'),
+        getPrompt: () => (hands === 'milk' ? 'E — Put the milk back' : !fridgeOpen ? 'E — Open fridge' : bag ? 'E — Put the milk in the fridge' : hands ? 'E — Close fridge' : milkLeft ? 'E — Take milk' : 'No milk left. Buy some at Kudla Stores'),
         interact: () => {
           if (hands === 'milk') hands = null;
-          else if (fridgeOpen && !hands) hands = 'milk';
+          else if (fridgeOpen && bag) {
+            bag = false;
+            milkLeft = FULL_FRIDGE;
+            closeAt = now + 6;
+            return;
+          } else if (fridgeOpen && !hands && milkLeft) hands = 'milk';
           else {
             fridgeOpen = !fridgeOpen;
             closeAt = now + 8; // swings shut by itself if you walk off
@@ -216,7 +246,8 @@ export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
           if (!dish) have();
           else if (!inUse(dish)) {
             pot = dish;
-            hands = null;
+            if (dish === 'chai') useMilk();
+            else hands = null;
             readyAt = now + COOK_SECONDS;
           }
         },
@@ -257,9 +288,40 @@ export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
     meal: mealText,
     have,
     lift: () => Math.sin(Math.PI * Math.min(1, Math.max(0, (now - liftedAt) / 0.9))),
+    holding: () => hands,
+    buy: (what) => {
+      if (what === 'milk') {
+        if (bag || milkLeft === FULL_FRIDGE) kitchen.notify(bag ? 'You already have milk in your bag' : 'The fridge at home is already full of milk');
+        else {
+          bag = true;
+          kitchen.notify('Milk is in your bag. Put it in the fridge at home');
+        }
+      } else if (hands) kitchen.notify('Your hands are full');
+      else {
+        hands = 'chai';
+        helpings = HELPINGS;
+        borrowed = true;
+      }
+    },
+    shareChai: () => {
+      if (hands !== 'chai') return;
+      hands = borrowed ? null : 'dirty chai';
+      borrowed = false;
+    },
+    pourMilk: () => {
+      if (hands !== 'milk') return false;
+      useMilk();
+      return true;
+    },
+    stock: () => ({ milk: milkLeft, bag }),
+    setStock: (stock) => {
+      milkLeft = Math.min(FULL_FRIDGE, Math.max(0, stock.milk));
+      bag = stock.bag;
+    },
     putDown: () => {
       if (!hands) return false;
-      const dish = meal() ?? dirty();
+      const dish = borrowed ? null : meal() ?? dirty();
+      borrowed = false;
       if (dish) {
         basin.push(dish);
         washed = false;
@@ -297,6 +359,7 @@ export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
       noodles.scale.setScalar(hands === 'maggi' ? (helpings + 1) / (HELPINGS + 1) : 1);
       if (hands === 'milk') put(milk, held);
       else put(milk, g, 8.1, 0.91, -5.53);
+      milk.visible = hands === 'milk' || milkLeft > 0;
       packet.visible = hands === 'packet';
       put(packet, held);
 
@@ -312,6 +375,8 @@ export function buildKitchen(parent: THREE.Object3D, floorY: number): Kitchen {
     reset: () => {
       fridgeOpen = tapOn = false;
       hands = pot = null;
+      milkLeft = FULL_FRIDGE;
+      bag = borrowed = false;
       basin = [];
       washed = false;
       washedAt = 0;

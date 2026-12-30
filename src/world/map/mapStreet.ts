@@ -74,7 +74,8 @@ export function buildMapStreet(map: MapWorld): NeighborhoodBuildResult {
   if (lane) buildLane(group, colliders, map, lane);
   const none: NeighborhoodBuildResult = {
     group, colliders, cameraBlockers: colliders.map((c) => ({ ...c })), rickshaws: [], update: () => {},
-    people: { interactables: [], talk: () => {}, talking: () => false, addTalker: () => {}, update: () => {} },
+    people: { interactables: [], talk: () => {}, talking: () => false, addTalker: () => {}, onBell: () => {}, rain: 0, update: () => {} },
+    setWet: (wet) => map.setWet(wet),
   };
   if (route.length < 60) {
     mergeStatic(group);
@@ -131,6 +132,7 @@ export function buildMapStreet(map: MapWorld): NeighborhoodBuildResult {
   let lastTime = 0;
   return {
     group, colliders, cameraBlockers, people, rickshaws: street.rickshaws,
+    setWet: (wet) => map.setWet(wet),
     update: (time, obstacles) => {
       const dt = Math.min(0.05, Math.max(0, time - lastTime));
       lastTime = time;

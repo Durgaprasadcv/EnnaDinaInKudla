@@ -243,6 +243,13 @@ export class MapWorld {
     return h[(b + 1) * g + a + 1] * (tx + tz - 1) + below * (1 - tx) + right * (1 - tz);
   }
 
+  /** Rain on the roads, 0 to 1: darker and shinier. */
+  setWet(wet: number): void {
+    roadMat.roughness = 0.92 - wet * 0.62;
+    roadMat.color.setScalar(1 - wet * 0.38);
+    groundMat.color.setScalar(1 - wet * 0.18);
+  }
+
   /** Evening light in the windows, 0 to 1. */
   setGlow(glow: number): void {
     buildingMat.emissiveIntensity = glow * 0.85;

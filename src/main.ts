@@ -6,6 +6,9 @@ import { GameAudio } from './core/audio';
 import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText, realSunOffset } from './core/timeOfDay';
 import { InputManager } from './core/input';
 import type { AABBCollider, InputState, SeatSpec, VehicleId } from './core/types';
+import { buildChores } from './world/chores';
+import { Weather, skyDirection, umbrella, type Cover } from './world/weather';
+import { UMBRELLA_RAIN } from './world/people';
 import { clearSave, readSave, saveSpot, writeSave } from './core/save';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
 import { buildWorld } from './world/buildWorld';
@@ -32,6 +35,8 @@ declare global {
   interface Window {
     __game?: {
       map: MapWorld | null;
+      weather: Weather;
+      chores: ReturnType<typeof buildChores>;
       store: GameStore;
       player: PlayerController;
       car: CarController;
@@ -204,8 +209,14 @@ function bootstrap(map: MapWorld | null): void {
     position: friend.position,
     chat: () => chat.open('Friend', FRIEND_SAYS[friendSaid++ % FRIEND_SAYS.length], repliesTo(FRIEND_SAYS[(friendSaid - 1) % FRIEND_SAYS.length])),
     radius: 3,
-    getPrompt: () => (store.hasKey('friend') ? 'E — Give the XEV 9S keys back' : 'E — Ask to borrow the XEV 9S'),
+    getPrompt: () => (house.kitchen.holding() === 'chai' ? 'E — Give your friend the chai' : store.hasKey('friend') ? 'E — Give the XEV 9S keys back' : 'E — Ask to borrow the XEV 9S'),
     interact: () => {
+      if (house.kitchen.holding() === 'chai') {
+        house.kitchen.shareChai();
+        audio.say('Yedde undu! Solmelu!');
+        store.showNotice('Friend: “Yedde undu! Solmelu!” — It\'s good! Thank you!', 4);
+        return;
+      }
       const had = store.hasKey('friend');
       store.setHeldKeys(had ? store.heldKeys.filter((k) => k !== 'friend') : [...store.heldKeys, 'friend']);
       audio.say(had ? 'Solmelu!' : 'Bale, poyi!');
@@ -250,6 +261,7 @@ function bootstrap(map: MapWorld | null): void {
     tv: { prompt: 'E — Sit and watch TV', activity: 'Watching TV', notice: 'Watching TV — E to get up' },
     chair: { prompt: 'E — Sit down', activity: 'Sitting', notice: 'Taking a break — E to get up' },
     swing: { prompt: 'E — Sit on the swing', activity: 'On the swing', notice: 'Hold W to swing higher, S to slow down' },
+    beach: { prompt: 'E — Sit and watch the sunset', activity: 'Watching the sunset', notice: 'Sit back. The sun is on its way down' },
     bed: { prompt: 'E — Sleep', activity: 'Sleeping', notice: 'Good night — E to get up' },
   };
   let rest: { spec: SeatSpec; asleep: boolean; phase: number; amplitude: number } | null = null;
@@ -376,7 +388,69 @@ function bootstrap(map: MapWorld | null): void {
   neighborhood.people.talk = (name, opening, replies) => chat.open(name, opening, replies);
   neighborhood.people.talking = () => chat.isOpen;
 
-  /** Swing motion and sleeping through to morning. */
+  const chores = buildChores(scene, {
+    notify: (message) => store.showNotice(message, 4),
+    meow: () => audio.meow(),
+    pourMilk: () => house.kitchen.pourMilk(),
+    carryingMilk: () => house.kitchen.holding() === 'milk',
+    lights: house.lights,
+    fan: house.fan,
+  });
+  for (const item of chores.interactables) interaction.register(item);
+  neighborhood.people.onBell = () => audio.bell();
+
+  // Showers; every roof of the house keeps them out
+  const { rooms, blocks, floorY, ceilingHeight } = DEFAULT_HOUSE_LAYOUT;
+  const covers: Cover[] = [
+    ...rooms.map((r) => ({ minX: r.min[0], maxX: r.max[0], minZ: r.min[1], maxZ: r.max[1], top: floorY + ceilingHeight })),
+    ...blocks.filter((b) => b.kind !== 'rail').map((b) => ({ minX: b.min[0], maxX: b.max[0], minZ: b.min[2], maxZ: b.max[2], top: b.max[1] })),
+    { minX: -0.1, maxX: 9.1, minZ: -3, maxZ: 6.1, top: floorY + ceilingHeight + 0.12 }, // terrace canopy
+  ];
+  const weather = new Weather(scene, covers);
+  const yawDeg = map?.manifest.yawDeg ?? 0;
+  const myUmbrella = umbrella('#24272b');
+  scene.add(myUmbrella);
+  const RAIN_SKY = new THREE.Color('#8d99a3'), rainSky = new THREE.Color();
+  /** Grey light, wet roads and sound. Call after the time of day has set the lights. */
+  const applyRain = (indoors: boolean): void => {
+    const { rain } = weather;
+    neighborhood.people.rain = rain;
+    neighborhood.setWet(rain);
+    audio.setRain(rain * (indoors ? 0.35 : 1));
+    if (!rain) return;
+    sun.intensity *= 1 - rain * 0.75;
+    rainSky.copy(RAIN_SKY).multiplyScalar(1 - glow * 0.86);
+    (scene.background as THREE.Color).lerp(rainSky, rain * 0.85);
+    scene.fog?.color.lerp(rainSky, rain * 0.85);
+  };
+
+  // The beach is the last stop before home on the Kudla drive
+  const beachLeg = tour.find((leg) => leg.name === 'Beach');
+  const beach = beachLeg && tourDestination(beachLeg);
+  const atBeach = (): boolean => beach !== undefined && Math.hypot(player.position.x - beach.x, player.position.z - beach.z) < 30;
+  /** Sit down on the sand right here, facing where the sun goes down. */
+  const watchSunset = (): void => {
+    const west = new THREE.Vector3();
+    skyDirection(18.3, yawDeg, west);
+    const yaw = Math.atan2(-west.x, -west.z);
+    const here = { pos: player.position.toArray(), yaw };
+    const spec: SeatSpec = { id: 'beach', kind: 'beach', seat: here, stand: here, eyeHeight: 0.95, pitch: 0.06 };
+    player.beginSitDown(spec, world, camera, () => {
+      store.setMode('RESTING');
+      const sunset = hours >= 17.4 && hours < 18.5; // already going down
+      rest = { spec, asleep: !sunset, phase: 0, amplitude: 0 };
+      store.showNotice(REST.beach.notice);
+    });
+  };
+
+  // A friend who gets in would like a lift to the next stop of the Kudla drive
+  let lift: string | null = null;
+  const askLift = (): boolean => {
+    lift = hud.tourEnabled ? tour[tourAt]?.name ?? null : null;
+    return lift !== null;
+  };
+
+  /** Swing motion, the sun going down, and sleeping through to morning. */
   const updateRest = (dt: number, forward: number): void => {
     if (!rest) return;
     if (rest.spec.kind === 'swing') {
@@ -389,6 +463,13 @@ function bootstrap(map: MapWorld | null): void {
       house.setSwingAngle(angle);
       const out = length * Math.sin(angle);
       player.seatShift.set(-Math.sin(yaw) * out, length * (1 - Math.cos(angle)), -Math.cos(yaw) * out);
+    } else if (rest.spec.kind === 'beach') {
+      // Hurry to the late afternoon once, then let the evening run at its own pace
+      if (rest.asleep) {
+        const left = (17.4 - hours + 24) % 24;
+        hours = (hours + Math.min(left, dt * 1.6)) % 24;
+        rest.asleep = left > dt * 1.6;
+      }
     } else if (rest.asleep) {
       const left = (PRESET_HOUR.morning - hours + 24) % 24;
       if (dt >= left) { // one hour a second
@@ -466,6 +547,7 @@ function bootstrap(map: MapWorld | null): void {
     else if (!store.paused) input.requestPointerLock();
     if (!open) audio.hush();
   }, (text, who) => audio.say(text, who));
+  chat.picked = (reply) => { if (reply.gives) house.kitchen.buy(reply.gives); };
   window.addEventListener('keydown', (event) => {
     const talk = interaction.getCurrentTarget()?.chat;
     if (event.code !== 'Enter' || !talk || chat.isOpen || store.paused || store.mode !== 'WALKING') return;
@@ -475,7 +557,7 @@ function bootstrap(map: MapWorld | null): void {
 
   // Dev-only automated QA handle (stripped in production builds)
   if (import.meta.env.DEV) {
-    window.__game = { store, player, car, bike, friendCar, keysManager, interaction, map };
+    window.__game = { weather, chores, store, player, car, bike, friendCar, keysManager, interaction, map };
   }
 
   const idleInput: InputState = {
@@ -599,6 +681,9 @@ function bootstrap(map: MapWorld | null): void {
     endRest();
     endRide();
     house.kitchen.reset();
+    chores.setWatered([]);
+    weather.set(false);
+    lift = null;
     player.updateSeated(0, 0, idleInput, camera);
     store.setMode('SEATED_AT_DESK');
     store.cameraView = 'chase';
@@ -621,7 +706,7 @@ function bootstrap(map: MapWorld | null): void {
     writeSave(SLOT, {
       hours, tourAt, muted: audio.muted, friendIn: friendRide, keys: [...store.heldKeys],
       vehicles: { car: car.parking(), bike: bike.parking(), friend: friendCar.parking() },
-      at: driving ?? (out ? spot! : 'desk'),
+      at: driving ?? (out ? spot! : 'desk'), ...house.kitchen.stock(), watered: chores.watered(),
     });
   };
   window.addEventListener('pagehide', saveNow);
@@ -637,9 +722,12 @@ function bootstrap(map: MapWorld | null): void {
     tourAt = Math.min(save.tourAt, tour.length);
     store.setHeldKeys(save.keys);
     for (const v of allVehicles) v.parkAt(save.vehicles[v.id]);
+    house.kitchen.setStock(save);
+    chores.setWatered(save.watered);
     if (save.friendIn) {
       friendRide = save.friendIn;
       friend.getIn(vehicles[friendRide].bodyTilt, PASSENGER_SEAT[friendRide]);
+      askLift();
     }
     if (save.muted) document.body.classList.toggle('muted', audio.toggleMute());
     hud.welcomeBack = true;
@@ -723,7 +811,7 @@ function bootstrap(map: MapWorld | null): void {
       hours = (hours + (dt * 24) / (MINUTES_PER_DAY * 60)) % 24;
       glow = applyTimeAt(hours, lights);
       setHeadlights();
-      hud.setClock(clockText(hours), glow > 0.7);
+      hud.setClock(clockText(hours), weather.rain > UMBRELLA_RAIN ? '☂' : glow > 0.7 ? '☾' : '☀');
 
       const mounted = getActiveVehicle();
       if (mounted && inputState.hornPressed) audio.horn(mounted.id);
@@ -758,6 +846,10 @@ function bootstrap(map: MapWorld | null): void {
         if (nearEdge && !edgeWarned) store.showNotice('The map ends here. Turn back.');
         edgeWarned = nearEdge;
       }
+      const indoors = weather.sheltered(here.x, here.y + 1.5, here.z);
+      if (weather.update(dt) && store.mode !== 'SEATED_AT_DESK') store.showNotice(indoors ? 'Barsa! — It has started to rain' : 'Barsa! — Rain! Watch the wet roads', 4);
+      applyRain(indoors);
+      chores.update(elapsed, dt, (dt * 24) / (MINUTES_PER_DAY * 60), here);
       friend.update(elapsed, dt, here);
       // Autos brake for every vehicle, and for you only while you're on foot (your position is stale while mounted).
       neighborhood.update(
@@ -769,7 +861,8 @@ function bootstrap(map: MapWorld | null): void {
       );
       keysManager.update(elapsed);
       player.setHeldKeys(store.heldKeys);
-      player.carrying = house.kitchen.carrying();
+      myUmbrella.visible = weather.rain > UMBRELLA_RAIN && modeSnapshot === 'WALKING' && !indoors && !house.kitchen.carrying() && !player.isTransitioning();
+      player.carrying = house.kitchen.carrying() || myUmbrella.visible;
 
       const activeVehicle = mounted;
       refreshNear(here.x, here.z, activeVehicle ? activeVehicle.position.y : ride ? ride.position.y : CONFIG.world.groundY);
@@ -812,6 +905,9 @@ function bootstrap(map: MapWorld | null): void {
         } else if (house.kitchen.meal() === 'Drink chai' && !player.isTransitioning()) {
           prompt = 'E — Drink chai'; // Maggi is eaten sitting down
           if (inputState.interactPressed) house.kitchen.have();
+        } else if (atBeach() && !player.isTransitioning()) {
+          prompt = REST.beach.prompt;
+          if (inputState.interactPressed) watchSunset();
         }
 
         for (const v of allVehicles) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
@@ -848,7 +944,10 @@ function bootstrap(map: MapWorld | null): void {
               friend.getOut(spot.x, spot.y, spot.z);
               friendRide = null;
               audio.say('Solmelu!');
-              store.showNotice('Friend: “Solmelu!” — Thanks for the ride!', 4);
+              const stop = tour.find((l) => l.name === lift);
+              const there = stop && Math.hypot(spot.x - tourDestination(stop).x, spot.z - tourDestination(stop).z) < 45;
+              store.showNotice(there ? (lift === 'Home' ? 'Friend: “Solmelu!” — Now, how about some chai?' : 'Friend: “Mast solmelu!” — Just where I wanted to go. Thank you!') : 'Friend: “Solmelu!” — Thanks for the ride!', 5);
+              lift = null;
             } else {
               store.showNotice('No room for your friend to get out here');
             }
@@ -858,7 +957,7 @@ function bootstrap(map: MapWorld | null): void {
             activeVehicle.swingDoor(activeVehicle.position.x - Math.cos(activeVehicle.yaw) * 2, activeVehicle.position.z + Math.sin(activeVehicle.yaw) * 2);
             friend.getIn(activeVehicle.bodyTilt, PASSENGER_SEAT[friendRide]);
             audio.say('Bale, poyi!');
-            store.showNotice('Friend: “Bale, poyi!” — Come, let\'s go!', 4);
+            store.showNotice(`Friend: “Bale, poyi!” — ${askLift() ? (lift === 'Home' ? 'Take me to your place for chai!' : `Can you drop me at the ${lift!.toLowerCase()}?`) : 'Come, let\'s go!'}`, 5);
           }
           if (inputState.exitPressed) {
             const exitSpot = activeVehicle.getExitPosition(groundWorld, others);
@@ -890,6 +989,8 @@ function bootstrap(map: MapWorld | null): void {
       }
 
       holdDish();
+      if (myUmbrella.visible) myUmbrella.rotation.y = player.handAt(myUmbrella.position);
+      weather.draw(dt, camera, hours, yawDeg);
       store.speedKmh = speedKmh;
       store.prompt = prompt;
 
@@ -903,7 +1004,9 @@ function bootstrap(map: MapWorld | null): void {
         if (Math.hypot(activeVehicle.position.x - stop.x, activeVehicle.position.z - stop.z) < 6) {
           const visited = leg.name;
           leg = tour[++tourAt];
-          store.showNotice(leg ? `Reached ${visited}. Next stop: ${leg.name}.` : `Reached ${visited}. Kudla drive complete!`, 4);
+          store.showNotice(friendRide && lift === visited
+            ? `Reached ${visited}. Stop here and drop off your friend`
+            : leg ? `Reached ${visited}. Next stop: ${leg.name}.` : `Reached ${visited}. Kudla drive complete!`, 5);
         }
       }
       hud.setTour(leg ?? null);

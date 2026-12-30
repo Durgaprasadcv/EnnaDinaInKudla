@@ -238,8 +238,8 @@ export class Hud {
   /** A saved game was picked up: the first screen says so. */
   welcomeBack = false;
 
-  setClock(text: string, night: boolean): void {
-    const label = `${night ? '☾' : '☀'} ${text}`;
+  setClock(text: string, sky: '☀' | '☾' | '☂'): void {
+    const label = `${sky} ${text}`;
     const el = (this.clockEl ??= document.getElementById('hud-clock')!);
     if (el.textContent !== label) el.textContent = label;
   }

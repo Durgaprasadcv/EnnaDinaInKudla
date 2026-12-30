@@ -15,6 +15,8 @@ export interface NeighborhoodBuildResult {
   cameraBlockers: AABBCollider[];
   people: People;
   rickshaws: readonly Rickshaw[];
+  /** Rain on the roads, 0 to 1. */
+  setWet: (wet: number) => void;
   update: (time: number, obstacles?: readonly Obstacle[]) => void;
 }
 
@@ -434,6 +436,12 @@ export function buildNeighborhood(): NeighborhoodBuildResult {
     cameraBlockers,
     people,
     rickshaws: street.rickshaws,
+    setWet: (wet) => {
+      for (const m of [eastWestAsphalt, northSouthAsphalt]) {
+        m.roughness = 0.94 - wet * 0.64;
+        m.color.set(asphaltColor).multiplyScalar(1 - wet * 0.38);
+      }
+    },
     update: (time: number, obstacles?: readonly Obstacle[]) => {
       const dt = Math.min(0.05, Math.max(0, time - lastTime));
       street.update(dt, obstacles);

@@ -12,6 +12,11 @@ export interface Save {
   vehicles: Record<VehicleId, number[]>;
   /** At the desk, in a vehicle, or on foot at x, y, z, yaw. */
   at: 'desk' | VehicleId | number[];
+  /** Milk left in the fridge, and whether more is in the bag. */
+  milk: number;
+  bag: boolean;
+  /** Hours until each plant is thirsty. */
+  watered: number[];
 }
 
 const IDS = ['car', 'bike', 'friend'] as const;
@@ -30,7 +35,10 @@ export function parseSave(text: string | null): Save | null {
     // Nobody drives without the key
     const at = s.at === 'desk' || numbers(s.at, 4) || (isId(s.at) && keys.includes(s.at)) ? s.at : null;
     if (!at) return null;
-    return { hours: s.hours, keys, tourAt: s.tourAt, muted: s.muted === true, friendIn: isId(s.friendIn) ? s.friendIn : null, vehicles: s.vehicles, at };
+    return { hours: s.hours, keys, tourAt: s.tourAt, muted: s.muted === true, friendIn: isId(s.friendIn) ? s.friendIn : null, vehicles: s.vehicles, at,
+      // Newer than the first saves, which come without them
+      milk: Number.isInteger(s.milk) && s.milk >= 0 ? s.milk : 3, bag: s.bag === true, watered: numbers(s.watered, 3) ? s.watered : [0, 0, 0],
+    };
   } catch {
     return null;
   }

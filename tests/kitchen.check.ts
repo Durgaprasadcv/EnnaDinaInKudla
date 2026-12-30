@@ -26,7 +26,7 @@ const wash = (ware: string): void => {
 };
 
 press('fridge', 'E — Open fridge');
-press('fridge', 'E — Take milk for chai');
+press('fridge', 'E — Take milk');
 press('maggi', 'Your hands are full');
 press('stove', 'E — Make chai');
 press('stove', 'Chai is cooking…');
@@ -38,7 +38,7 @@ finish('Drink chai');
 press('tap', 'E — Put the glass in the basin');
 wait(9);
 press('fridge', 'E — Open fridge');
-press('fridge', 'E — Take milk for chai');
+press('fridge', 'E — Take milk');
 press('stove', 'Wash the glass in the basin first');
 press('fridge', 'E — Put the milk back');
 press('tap', 'E — Wash up');
@@ -63,4 +63,37 @@ assert.ok(!k.putDown() && !k.carrying());
 assert.equal(at('tap').getPrompt(), 'E — Wash up');
 k.reset();
 assert.equal(at('tap').getPrompt(), 'E — Turn on tap');
+
+// Three helpings of milk, then a trip to the shop
+let said = '';
+k.notify = (message) => { said = message; };
+k.buy('milk');
+assert.match(said, /already full/);
+for (let i = 3; i > 0; i--) {
+  wait(9);
+  press('fridge', 'E — Open fridge');
+  press('fridge', 'E — Take milk');
+  assert.ok(k.pourMilk() && !k.pourMilk());
+  assert.equal(k.stock().milk, i - 1);
+}
+assert.match(said, /last of the milk/);
+wait(9);
+press('fridge', 'E — Open fridge');
+assert.match(at('fridge').getPrompt(), /^No milk left/);
+k.buy('milk');
+assert.deepEqual(k.stock(), { milk: 0, bag: true });
+press('fridge', 'E — Put the milk in the fridge');
+assert.deepEqual(k.stock(), { milk: 3, bag: false });
+
+// Chai from the shop: the glass goes back there, so nothing to wash at home
+k.buy('chai');
+finish('Drink chai');
+assert.ok(!k.carrying());
+assert.equal(at('tap').getPrompt(), 'E — Turn on tap');
+k.buy('chai');
+assert.ok(k.putDown());
+assert.equal(at('tap').getPrompt(), 'E — Turn on tap');
+k.buy('chai');
+k.shareChai();
+assert.ok(!k.carrying());
 console.log('kitchen check ok');
