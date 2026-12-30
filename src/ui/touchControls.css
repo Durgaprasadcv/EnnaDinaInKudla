@@ -97,9 +97,7 @@ body.touch #hud-cam-label { display: none; }
 body.touch .hud-row { margin-top: 0; }
 body.touch .hud-top-left { max-width: calc(100% - 300px); }
 body.touch #minimap-canvas { width: 104px; height: 104px; }
-body.touch .hud-top-center { top: 66px; bottom: auto; max-width: min(56vw, 420px); }
-body.touch .hud-center-bottom { bottom: auto; top: 112px; max-width: min(56vw, 420px); }
-body.touch .hud-bottom-right { right: auto; left: var(--hud-edge); top: 60px; bottom: auto; min-width: 0; padding: 6px 12px; }
+body.touch .hud-bottom-right { position: static; min-width: 0; padding: 4px 12px; }
 body.touch .hud-bottom-right .gauge { width: auto; height: auto; }
 body.touch .hud-bottom-right .gauge svg { display: none; }
 body.touch .hud-bottom-right .gauge-text { position: static; flex-direction: row; align-items: baseline; gap: 5px; }
@@ -120,14 +118,11 @@ body.touch .touch-help { display: grid; gap: 8px; margin-top: 16px; text-align: 
   .touch-controls .touch-pedal { width: 76px; }
   .touch-top { top: 158px; right: 10px; }
   body.touch .hud-top-left { max-width: calc(100% - 140px); }
-  body.touch .hud-top-center { top: 214px; max-width: 88vw; }
-  body.touch .hud-center-bottom { top: 264px; max-width: 88vw; }
-  body.touch .hud-bottom-right { top: 158px; }
 }
 
 /* Sitting, on the swing or in a rickshaw there is no stick to clear: keep to the bottom edge */
 [data-mode='sit'] .touch-actions { bottom: 10px; width: calc(100% - 32px); }
 body.touch .notice-toast,
-body.touch .opening-objective { padding: 5px 12px; font-size: 12px; background: #14222e99; }
+body.touch .opening-objective { padding: 5px 12px; border-radius: 10px; font-size: 12px; text-align: left; background: #14222e99; }
 /* Sideways, stay clear of the brake pedal */
 @media (orientation: landscape) { [data-mode='drive'] .touch-actions { width: min(100% - 400px, 360px); } }

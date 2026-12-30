@@ -35,6 +35,7 @@ const WINDOW_GLOW = new THREE.Color('#ffcf7a');
 
 /** Clock hour each preset is reached; the sky blends between them as time passes. */
 export const PRESET_HOUR: Record<TimeOfDayId, number> = { morning: 7, noon: 12, sunset: 18, night: 21 };
+const DAWN = 5; // night stays dark until now, then brightens into morning
 export const MINUTES_PER_DAY = 12; // real minutes for one in-game day
 
 const ca = new THREE.Color();
@@ -64,7 +65,7 @@ export function applyTimeAt(hours: number, l: Lights): number {
   if (i < 0) i = stops.length - 1;
   const a = TIME_OF_DAY[stops[i].id];
   const b = TIME_OF_DAY[stops[(i + 1) % stops.length].id];
-  const h0 = stops[i].h;
+  const h0 = i === stops.length - 1 ? DAWN + 24 : stops[i].h;
   const h1 = stops[(i + 1) % stops.length].h + (i === stops.length - 1 ? 24 : 0);
   const h = hours < stops[0].h ? hours + 24 : hours;
   const t = THREE.MathUtils.smoothstep((h - h0) / (h1 - h0), 0, 1);

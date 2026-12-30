@@ -19,6 +19,7 @@ export class GameAudio {
   muted = false;
 
   start(): void {
+    this.playInSilentMode();
     if (this.ctx) { void this.ctx.resume(); return; }
     window.speechSynthesis?.speak(new SpeechSynthesisUtterance('')); // iPhones only speak later if the first call comes from a tap
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -69,8 +70,15 @@ export class GameAudio {
     void this.ctx?.suspend();
   }
 
+  /** iPhones silence web pages in Silent Mode unless the page says its sound is meant to be heard, like a music app. */
+  private playInSilentMode(): void {
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = this.muted ? 'ambient' : 'playback';
+  }
+
   toggleMute(): boolean {
     this.muted = !this.muted;
+    this.playInSilentMode();
     if (this.muted) this.hush();
     if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.6, this.ctx.currentTime, 0.05);
     return this.muted;

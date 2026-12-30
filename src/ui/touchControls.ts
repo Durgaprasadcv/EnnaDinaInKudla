@@ -62,6 +62,8 @@ export class TouchControls {
     this.active = true;
     this.input.touch = true;
     document.body.classList.add('touch');
+    // Speed, next step and messages go under the status card, beside the map, so the road ahead stays clear
+    for (const id of ['hud-speed-card', 'hud-objective', 'hud-notice']) document.querySelector('.hud-top-left')?.append(document.getElementById(id)!);
     const card = document.querySelector('.pause-card');
     const help = document.createElement('div');
     help.className = 'touch-help';
@@ -158,7 +160,7 @@ export class TouchControls {
     this.shown = wanted;
     // Let go of a held prompt button that is about to disappear, but never of the gas pedal
     if (this.actions.querySelector('[data-held].down')) this.input.hold('KeyW', false);
-    this.actions.replaceChildren(...promptActions(wanted || null).map(({ code, label }) => {
+    this.actions.replaceChildren(...promptActions(wanted || null).filter((a) => a.code || !driving).map(({ code, label }) => {
       const el = document.createElement(code ? 'button' : 'span');
       el.textContent = label;
       if (code) {
