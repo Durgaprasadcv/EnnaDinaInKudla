@@ -117,6 +117,9 @@ export class Together {
   /** They typed something. */
   onSay: (text: string) => void = () => {};
   onRoomChange: () => void = () => {};
+  /** Their time and weather, or their horn. The values are not checked yet. */
+  onTell: (kind: 'sky' | 'horn', values: readonly unknown[]) => void = () => {};
+  private readonly mayHonk = fewAtATime();
   private readonly maySay = fewAtATime();
   private readonly mayHear = fewAtATime();
   private readonly smoother = new Smoother();
@@ -168,6 +171,10 @@ export class Together {
     this.sentAt = now;
     this.last = said;
     this.socket.send(pack(now, spot));
+  }
+
+  tell(kind: 'sky' | 'horn', values: ReadonlyArray<number | string>): void {
+    if (this.status === 'together' && this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify([kind, ...values]));
   }
 
   /** Type something to them. */
@@ -230,6 +237,8 @@ export class Together {
       this.name = cleanName(data[1]);
       this.role = data[3] === 'friend' || data[3] === 'venue' ? data[3] : 'home';
       this.set(data[2] === this.world ? 'together' : 'elsewhere');
+    } else if (Array.isArray(data) && (data[0] === 'sky' || data[0] === 'horn')) {
+      if (this.status === 'together' && (data[0] === 'sky' || this.mayHonk(performance.now()))) this.onTell(data[0], data.slice(1));
     } else if (Array.isArray(data) && data[0] === 'say') {
       const text = this.status === 'together' ? cleanSay(data[1]) : '';
       if (text && !hasBadWord(text) && this.mayHear(performance.now())) this.onSay(text); // their game checks too, but it may not be this one

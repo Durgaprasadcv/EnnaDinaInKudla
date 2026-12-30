@@ -34,6 +34,15 @@ for (let i = 0; i < lines.geometry.drawRange.count * 3; i += 6) {
 }
 assert.ok(outside > 100, `${outside} drops outside`);
 
+// Going by a friend's weather
+w.set(false);
+assert.equal(w.follow(true, 30), true);
+assert.equal(w.follow(true, 27), false); // the same shower
+for (let t = 0; t < 30; t += 0.1) w.update(0.1);
+assert.ok(w.sky.pouring && w.rain === 1);
+w.follow(false, 200);
+assert.equal(w.sky.pouring, false);
+
 const d = new THREE.Vector3();
 assert.ok(skyDirection(6.1, 0, d) && d.x > 0.9 && d.y < 0.1); // up in the east
 assert.ok(skyDirection(12.3, 0, d) && d.y > 0.9);

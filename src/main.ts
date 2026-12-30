@@ -34,6 +34,7 @@ import { touchWords } from './ui/touchWords';
 import { GuideMarker, type GuideGoal } from './ui/guideMarker';
 import { Together, alongIn, roleIn, type Role, type Spot } from './net/together';
 import { LOOKS, OtherPlayer, PASSENGER_SEAT } from './net/otherPlayer';
+import { SharedSky, hoursTo, hornVolume } from './net/sharedSky';
 import { TogetherMenu } from './ui/togetherMenu';
 import { PlayerChat } from './ui/playerChat';
 
@@ -53,6 +54,7 @@ declare global {
       interaction: InteractionSystem;
       together: Together;
       otherPlayer: OtherPlayer;
+      readonly hours: number;
     };
   }
 }
@@ -599,6 +601,43 @@ function bootstrap(map: MapWorld | null): void {
   let seenBefore = false;
   scene.add(otherPlayer.group);
 
+  // One time of day and one weather for you both, and each other's horn
+  const sharedSky = new SharedSky((ROLE === 'home' ? 0 : 1) + Math.random() * 0.9);
+  let catchUp = 0; // hours still to go to their time of day; eased, so the sun does not jump
+  let napping = false;
+  /** You moved the time on, so your friend's moves too. */
+  const movedTime = (): void => {
+    catchUp = 0;
+    if (together.status === 'together') sharedSky.changed();
+  };
+  const barsa = (): void => {
+    const { x, y, z } = getActiveVehicle()?.position ?? player.position;
+    if (store.mode !== 'SEATED_AT_DESK') store.showNotice(weather.sheltered(x, y + 1.5, z) ? 'Barsa! — It has started to rain' : 'Barsa! — Rain! Watch the wet roads', 4);
+  };
+  together.onTell = (kind, values) => {
+    if (kind === 'horn') {
+      const their = together.other(performance.now())?.spot, here = getActiveVehicle()?.position ?? player.position, id = values[0];
+      if (their && typeof id === 'string' && Object.hasOwn(vehicles, id)) audio.horn(id as VehicleId, hornVolume(Math.hypot(their.x - here.x, their.z - here.z)));
+      return;
+    }
+    const heard = sharedSky.hear(values);
+    if (!heard) return;
+    const { sky, moved } = heard, gap = hoursTo(hours, sky.hours);
+    catchUp = Math.abs(gap) > 0.02 ? gap : 0;
+    if (moved) store.showNotice(`${together.name} moved the time on`);
+    if (weather.follow(sky.pouring, sky.left)) barsa();
+  };
+  /** Call every frame. While your game stands still, your friend's clock runs on. */
+  const updateSky = (now: number, still: boolean): void => {
+    if (together.status !== 'together') return sharedSky.reset();
+    if (still) sharedSky.stoodStill(now);
+    const asleep = rest?.asleep === true;
+    if (asleep && !napping) movedTime();
+    napping = asleep;
+    const tell = still ? null : sharedSky.tell(now, { hours, ...weather.sky }, asleep);
+    if (tell) together.tell('sky', tell);
+  };
+
   // Riding along with the friend you are playing with: they drive, you look around
   let aboard: VehicleBase | null = null; // their vehicle, as it is in your game
   let aloneFor = 0; // seconds without a word from them
@@ -705,7 +744,7 @@ function bootstrap(map: MapWorld | null): void {
 
   // Dev-only automated QA handle (stripped in production builds)
   if (import.meta.env.DEV) {
-    window.__game = { weather, chores, store, player, car, bike, friendCar, venue, keysManager, interaction, map, together, otherPlayer };
+    window.__game = { weather, chores, store, player, car, bike, friendCar, venue, keysManager, interaction, map, together, otherPlayer, get hours() { return hours; } };
   }
 
   const idleInput: InputState = {
@@ -936,6 +975,7 @@ function bootstrap(map: MapWorld | null): void {
   const tick = (now: number): void => {
     requestAnimationFrame(tick);
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    const standstill = now - lastTime > 1000; // the page was in the background
     lastTime = now;
 
     // Snapshot mode and pause state at the start of the frame
@@ -976,15 +1016,21 @@ function bootstrap(map: MapWorld | null): void {
         // Skip ahead to the next preset hour
         const next = TIME_ORDER.find((id) => PRESET_HOUR[id] > hours + 0.01) ?? TIME_ORDER[0];
         hours = PRESET_HOUR[next];
+        movedTime();
         store.showNotice(`${TIME_OF_DAY[next].label} (T to skip ahead)`);
       }
-      hours = (hours + (dt * 24) / (MINUTES_PER_DAY * 60)) % 24;
+      const step = catchUp * Math.min(1, dt * 4);
+      catchUp -= step;
+      hours = (hours + step + 24 + (dt * 24) / (MINUTES_PER_DAY * 60)) % 24;
       glow = applyTimeAt(hours, lights);
       setHeadlights();
       hud.setClock(clockText(hours), weather.rain > UMBRELLA_RAIN ? '☂' : glow > 0.7 ? '☾' : '☀');
 
       const mounted = getActiveVehicle();
-      if (mounted && inputState.hornPressed) audio.horn(mounted.id);
+      if (mounted && inputState.hornPressed) {
+        audio.horn(mounted.id);
+        together.tell('horn', [mounted.id]);
+      }
       const here = mounted ? mounted.position : player.position;
       // The waves get louder as you near the water: the real coast on the real map, the beach strip on the loop
       if (map && elapsed - seaChecked > 0.5) {
@@ -1018,7 +1064,7 @@ function bootstrap(map: MapWorld | null): void {
         edgeWarned = nearEdge;
       }
       const indoors = weather.sheltered(here.x, here.y + 1.5, here.z);
-      if (weather.update(dt) && store.mode !== 'SEATED_AT_DESK') store.showNotice(indoors ? 'Barsa! — It has started to rain' : 'Barsa! — Rain! Watch the wet roads', 4);
+      if (weather.update(dt)) barsa();
       applyRain(indoors);
       chores.update(elapsed, dt, (dt * 24) / (MINUTES_PER_DAY * 60), here);
       friend.update(elapsed, dt, here);
@@ -1211,6 +1257,7 @@ function bootstrap(map: MapWorld | null): void {
     }
 
     together.send(mySpot(), now); // also while paused
+    updateSky(now, store.paused || standstill);
     hud.setOther(seen && { x: seen.spot.x, z: seen.spot.z, name: together.name });
 
     const activeVeh = getActiveVehicle();

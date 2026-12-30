@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { alongIn, cleanName, cleanSay, codeIn, newCode, pack, roleIn, Smoother, Together, unpack, type Spot } from '../src/net/together';
 import * as THREE from 'three';
+import { SharedSky, hoursTo, hornVolume } from '../src/net/sharedSky';
 import { InteractionSystem } from '../src/player/interaction';
 import { Room, ROOM_CODE } from '../server/chat/room.js';
 
@@ -75,6 +76,30 @@ there = false;
 assert.equal(things.tryInteract(), false);
 assert.equal(things.update(feet, eye, true, []), null);
 assert.equal(used, 1);
+
+// One sky: the player at home leads, then whoever moves the time on, and a game that stood still catches up
+const home = new SharedSky(0.4), away = new SharedSky(1.7);
+const sky = (hours: number, pouring = false): { hours: number; pouring: boolean; left: number } => ({ hours, pouring, left: 60 });
+assert.equal(home.hear(away.tell(0, sky(20), false)!), null);
+assert.deepEqual(away.hear(home.tell(0, sky(9, true), false)!), { sky: sky(9, true), moved: false });
+assert.equal(home.tell(1000, sky(9), false), null); // not every frame
+assert.deepEqual(away.hear(home.tell(3000, sky(9.1), false)!)!.sky.hours, 9.1); // and it keeps following
+assert.equal(home.hear(away.tell(3000, sky(9.5), false)!), null); // but the leader does not follow back
+away.changed();
+const moved = home.hear(away.tell(3100, sky(17), false)!)!;
+assert.deepEqual([moved.moved, moved.sky.hours], [true, 17]);
+assert.equal(away.hear(home.tell(6000, sky(17.1), false)!), null); // now the other one leads
+home.changed();
+assert.equal(away.hear(home.tell(6100, sky(6), false)!)!.moved, true);
+home.stoodStill(7000); // paused: no word from it, and then their time
+assert.equal(home.tell(8000, sky(6), false), null);
+assert.equal(home.hear(away.tell(9100, sky(8), false)!)!.sky.hours, 8);
+home.stoodStill(20_000); // both paused: somebody has to speak again
+assert.ok(home.tell(25_000, sky(8), false));
+for (const bad of [[], [0, 1, 24, 0, 5], [0, 0, 5, 0, -1], [0.5, 0, 5, 0, 5], [9, 0, null, 0, 5], ['9', 0, 5, 0, 5]]) assert.equal(home.hear(bad), null, JSON.stringify(bad));
+assert.ok(Math.abs(hoursTo(23.5, 0.5) - 1) < 1e-9 && Math.abs(hoursTo(0.5, 23.5) + 1) < 1e-9);
+assert.deepEqual([hornVolume(0), hornVolume(6), hornVolume(150), hornVolume(5000)], [1, 1, 0, 0]);
+assert.ok(hornVolume(40) > hornVolume(90));
 
 // Typing to each other: plain short lines, no bad words from either side, and not too many at once
 assert.equal(cleanSay('  Encha\n ullar?\u200b\u202e '), 'Encha ullar?');

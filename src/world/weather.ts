@@ -63,6 +63,16 @@ export class Weather {
     this.left = low + this.random() * (high - low);
   }
 
+  get sky(): { pouring: boolean; left: number } { return { pouring: this.pouring, left: Math.max(0, this.left) }; }
+
+  /** Go by the weather of the friend you are playing with. Returns true when that starts a shower. */
+  follow(pouring: boolean, left: number): boolean {
+    const began = pouring && !this.pouring;
+    this.pouring = pouring;
+    this.left = left + 5; // theirs changes first, and tells us
+    return began;
+  }
+
   /** Whether something overhead keeps the rain off this point. */
   sheltered(x: number, y: number, z: number): boolean {
     return this.roofOver(x, z) > y;

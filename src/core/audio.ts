@@ -217,14 +217,14 @@ export class GameAudio {
     o.stop(t + 0.65);
   }
 
-  horn(vehicle: VehicleId): void {
+  horn(vehicle: VehicleId, volume = 1): void {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || volume < 0.01) return;
     const t = ctx.currentTime;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.18, t + 0.02);
-    g.gain.setValueAtTime(0.18, t + 0.35);
+    g.gain.linearRampToValueAtTime(0.18 * volume, t + 0.02);
+    g.gain.setValueAtTime(0.18 * volume, t + 0.35);
     g.gain.linearRampToValueAtTime(0, t + 0.45);
     g.connect(this.master);
     const freqs = vehicle === 'bike' ? [660] : [392, 494];
