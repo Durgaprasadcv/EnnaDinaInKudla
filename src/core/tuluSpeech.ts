@@ -13,17 +13,24 @@ neer baje onji nimisha unthule barpe poyi andu daane maaraya marre mulu yereg aa
 enna pondu kakke da barish ulle mbe dada avaste panda nambayer podyodchi yanulle parka telipandinaklu teliper saala la gaala
 petha boda namma ooru batthudu namakke dumki padondu bodchi pandala perchi kattunda karchi korodu bejjar malpochi ave yenkula
 enchanne neruperu ponnu preethi illa deva oriyardori asal kaali gante bottunda nikulu inchi enan nachike gettavarande tirgavuna
+doora povondullar yan povondulle barpara
 aata kertina eeyena baipad padunda pergudela tinpe banji dinjinda ale yanane tudu teltine`.split(/\s+/));
 
 export interface Part { tulu: boolean; text: string }
 
 const isTulu = (word: string): boolean => TULU.has(word.toLowerCase().replace(/'.*$/, ''));
 /** Little words that only an English sentence has. */
-const ENGLISH = /\b(?:the|is|are|was|it|its|you|your|to|and|my|for|in|of|on|at|not|this|that|we|have|has|with|just|but|so|here|there|no|yes|will|can|don't|it's|i'm|i)\b/i;
+export const ENGLISH = /\b(?:the|is|are|was|it|its|you|your|to|and|my|for|in|of|on|at|not|this|that|we|have|has|with|just|but|so|here|there|no|yes|will|can|don't|it's|i'm|i)\b/i;
+
+let taught: string[] = [];
+/** Sentences the player taught, so the Tulu voice says them even when no word is on the list above. */
+export const setTaughtPhrases = (phrases: string[]): void => { taught = phrases.map(plain).filter(Boolean); };
+const plain = (text: string): string => (text.toLowerCase().match(/[a-z']+/g) ?? []).join(' ');
 
 /** A sentence is Tulu when at least half its words are, or when it is followed by its [meaning] and has no English in it. */
 const tuluSentence = (sentence: string, explained: boolean): boolean => {
   const words = sentence.match(/[A-Za-z][A-Za-z'-]*/g) ?? [];
+  if (!ENGLISH.test(sentence) && taught.some((t) => ` ${plain(sentence)} `.includes(` ${t} `))) return true;
   const known = words.filter(isTulu).length;
   return known > 0 && (known * 2 >= words.length && !ENGLISH.test(sentence) || (explained && !ENGLISH.test(sentence)));
 };

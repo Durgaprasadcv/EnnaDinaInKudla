@@ -1,5 +1,7 @@
 import type { Voice } from '../core/audio';
+import { loadTaught, saveTaught, teach } from '../core/taught';
 import { GOODBYE, type Line, type Reply } from '../world/talk';
+import { ENGLISH } from '../core/tuluSpeech';
 import './chatBox.css';
 
 const CHOICES = 3; // shown at once, besides goodbye
@@ -27,6 +29,9 @@ export class ChatBox {
   private readonly history = new Map<string, Array<{ me: string; them: string }>>();
   /** Everything said lately, buttons included, so a typed "why?" makes sense to the backend. */
   private said: Array<{ me: string; them: string }> = [];
+  private taught = loadTaught();
+  /** The answer being corrected: its turn in the chat, and its line on screen. */
+  private fixing: { turn: { me: string; them: string }; line: HTMLElement } | null = null;
   /** Set by the game: you chose this reply, which may hand you something. */
   picked: (reply: Reply) => void = () => {};
   private misses = 0;
@@ -44,7 +49,7 @@ export class ChatBox {
         <input type="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="Your message" placeholder="Or type, in English or Tulu…" />
         <button type="submit">Send</button>
       </div>
-      <div class="chat-note">AI answers can be wrong. Messages go to Cloudflare, so don't type private details.</div>`;
+      <div class="chat-note">AI answers can be wrong. Messages go to Cloudflare, so don't type private details.<br>To teach a sentence, add its meaning: <b>Barpundu [I am coming]</b></div>`;
     this.nameEl = this.panel.querySelector('b')!;
     this.logEl = this.panel.querySelector('.chat-log')!;
     this.choicesEl = this.panel.querySelector('.chat-choices')!;
@@ -89,6 +94,7 @@ export class ChatBox {
     if (this.isOpen) return;
     this.who = who;
     this.replies = replies;
+    this.fixing = null;
     this.nameEl.textContent = who;
     this.logEl.replaceChildren();
     for (const turn of this.history.get(who) ?? []) {
@@ -158,28 +164,68 @@ export class ChatBox {
     return line;
   }
 
+  /** A button under a Tulu answer: correct it, and everyone remembers the right way. */
+  private offerFix(line: HTMLElement, turn: { me: string; them: string }): void {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chat-fix';
+    button.textContent = 'Fix';
+    button.setAttribute('aria-label', 'Correct this answer');
+    button.addEventListener('click', () => {
+      this.fixing = { turn, line };
+      this.input.value = `teach: ${turn.them}${turn.them.includes('[') ? '' : ' []'}`.slice(0, this.input.maxLength);
+      this.input.focus();
+    });
+    line.appendChild(button);
+  }
+
   private async send(): Promise<void> {
-    const text = this.input.value.trim();
+    let text = this.input.value.trim();
     if (!text || this.sendBtn.disabled) return;
     const { who, said } = this;
+    let learned = '';
+    const lesson = teach(text, this.taught);
+    if (lesson) {
+      const kept = lesson.taught === this.taught || saveTaught(this.taught = lesson.taught);
+      const reply = kept ? lesson.reply : `${lesson.reply} (Only until you close the game: this browser is not saving.)`;
+      if (this.fixing && lesson.tulu && lesson.talk) {
+        // The conversation goes on as if they had said it right
+        this.fixing.turn.them = lesson.talk;
+        this.fixing.line.textContent = lesson.talk;
+      }
+      if (this.fixing || !lesson.talk) {
+        this.fixing = lesson.tulu ? null : this.fixing;
+        if (!this.fixing) this.input.value = ''; // a correction that did not work stays there to finish
+        this.say('You', text);
+        this.say(who, reply);
+        if (lesson.tulu) this.speak(lesson.tulu, voiceOf(who));
+        return;
+      }
+      learned = reply; // and they answer it as well
+      text = lesson.talk;
+    }
     const turns = this.history.get(who) ?? [];
+    this.fixing = null;
     this.input.value = '';
     this.sendBtn.disabled = true;
-    this.say('You', text);
+    const mine = this.say('You', text);
+    if (learned) mine.appendChild(document.createElement('small')).textContent = learned;
     const line = this.say(who, '…');
     try {
       const res = await fetch(this.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ who, text, history: said.slice(-6) }),
+        body: JSON.stringify({ who, text, history: said.slice(-6), taught: this.taught }),
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) throw new Error(String(res.status));
       const { reply } = (await res.json()) as { reply: string };
       line.textContent = reply;
-      said.push({ me: text, them: reply });
+      const turn = { me: text, them: reply };
+      said.push(turn);
+      if (!ENGLISH.test(reply.replace(/\[[^\]]*\]/g, ''))) this.offerFix(line, turn);
       if (this.isOpen && this.who === who) this.speak(reply, voiceOf(who));
-      this.history.set(who, [...turns, { me: text, them: reply }].slice(-6));
+      this.history.set(who, [...turns, turn].slice(-6));
     } catch {
       line.textContent = FALLBACK[this.misses++ % FALLBACK.length];
     }

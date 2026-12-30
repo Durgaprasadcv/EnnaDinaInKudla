@@ -19,4 +19,7 @@ ESPNcricinfo's feed. The trends and cricket feeds are public but undocumented, s
 Type in English and characters answer in English with a little Tulu. Type in Tulu, in English letters or Kannada script, and
 they answer in simple Tulu in the same script with the English meaning. AI models know Tulu less well than English, so
 expect some mistakes; the prompt tells them to use English rather than borrow Kannada words when unsure.
+Players can teach: typing `Barpundu [I am coming]` (or `teach: Barpundu = I am coming`) keeps the sentence in their own browser (up to 40) and sends it with
+each message; `forget: Barpundu` removes it and `teach:` lists them. For Tulu everyone should get, add it to "Everyday Tulu"
+in `worker.js`, and any new words to the list in `src/core/tuluSpeech.ts`.
 Check: `node tests/chat.check.mjs` from the project root.

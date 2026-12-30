@@ -103,7 +103,7 @@ body.touch .hud-bottom-right .gauge svg { display: none; }
 body.touch .hud-bottom-right .gauge-text { position: static; flex-direction: row; align-items: baseline; gap: 5px; }
 body.touch .hud-bottom-right .speed-value { font-size: 22px; }
 
-body.touch .pause-card .how-to { display: none; }
+body.touch .pause-card .how-to > :not(.teach-help) { display: none; }
 body.touch .pause-overlay { touch-action: auto; }
 body.touch .pause-card { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
 body.touch .pause-cta { min-height: 48px; min-width: 140px; font-size: 16px; }

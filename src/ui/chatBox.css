@@ -25,6 +25,8 @@
 .chat-log .me { margin-left: auto; background: #2c5f8f; }
 /* 16px keeps iPhone Safari from zooming in on the field */
 .chat-row input { flex: 1; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47606a; border-radius: 10px; background: #0f191e; color: inherit; font-size: 16px; }
+/* Small to look at, still a full-size touch target */
+.chat-box .chat-fix { display: block; min-height: 36px; margin: 4px 0 -4px -8px; padding: 0 8px; background: transparent; color: #ffd27d; font-size: 13px; text-align: left; }
 .chat-note { margin-top: 6px; font-size: 12px; color: #a9b8bd; }
 .chat-box:focus { outline: none; }
 .chat-row[hidden], .chat-note[hidden] { display: none; }
