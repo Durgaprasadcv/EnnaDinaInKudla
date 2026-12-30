@@ -20,7 +20,14 @@ assert.deepEqual(speechParts('Yedde undu! [It is good!] My neighbour has retired
   { tulu: true, text: 'Dada avaste marre!' },
 ]);
 assert.deepEqual(speechParts('Ayyo enna wicket pondu! (Oh no!)'), [
-  { tulu: true, text: 'Ayyo enna' }, { tulu: false, text: 'wicket' }, { tulu: true, text: 'pondu!' },
+  { tulu: true, text: 'Ayyo enna wicket pondu!' }, // a loanword stays in the Tulu voice
 ]);
 assert.deepEqual(speechParts('The Hindu says it is dry.'), [{ tulu: false, text: 'The Hindu says it is dry.' }]);
+// Words the list does not know stay Tulu when the sentence is, or when its meaning follows in brackets
+assert.deepEqual(speechParts('Andu, neer dosa thinde! Yedde undu. [Yes, I ate neer dosa! It is good.]'), [{ tulu: true, text: 'Andu, neer dosa thinde! Yedde undu.' }]);
+assert.deepEqual(speechParts('Aye panpe kelasa undu [He says there is work]. Come back later.').map((p) => p.tulu), [true, false]);
+// ...but one Tulu word does not turn an English sentence into Tulu
+assert.deepEqual(speechParts('My tea shop is just here, Maaraya! Fresh and hot.').map((p) => [p.tulu, p.text]), [
+  [false, 'My tea shop is just here,'], [true, 'Maaraya!'], [false, 'Fresh and hot.'],
+]);
 console.log('speech check ok');

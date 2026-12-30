@@ -17,17 +17,39 @@ aata kertina eeyena baipad padunda pergudela tinpe banji dinjinda ale yanane tud
 
 export interface Part { tulu: boolean; text: string }
 
-/** Split a line into Tulu and English parts, dropping [meanings] and (meanings). */
+const isTulu = (word: string): boolean => TULU.has(word.toLowerCase().replace(/'.*$/, ''));
+/** Little words that only an English sentence has. */
+const ENGLISH = /\b(?:the|is|are|was|it|its|you|your|to|and|my|for|in|of|on|at|not|this|that|we|have|has|with|just|but|so|here|there|no|yes|will|can|don't|it's|i'm|i)\b/i;
+
+/** A sentence is Tulu when at least half its words are, or when it is followed by its [meaning] and has no English in it. */
+const tuluSentence = (sentence: string, explained: boolean): boolean => {
+  const words = sentence.match(/[A-Za-z][A-Za-z'-]*/g) ?? [];
+  const known = words.filter(isTulu).length;
+  return known > 0 && (known * 2 >= words.length && !ENGLISH.test(sentence) || (explained && !ENGLISH.test(sentence)));
+};
+
+/**
+ * Split a line into Tulu and English parts, dropping [meanings] and (meanings). A Tulu sentence stays whole, so words
+ * missing from the list, names and loanwords are said by the same voice instead of dropping into English half way.
+ */
 export function speechParts(line: string): Part[] {
-  const text = line.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const whole = new Set<number>(); // where each Tulu sentence's letters are, in the text below
+  let text = '';
+  for (const [, said, meaning] of line.matchAll(/([^[(]*)(\[[^\]]*\]?|\([^)]*\)?|$)/g)) {
+    for (const [sentence] of said.replace(/\s+/g, ' ').matchAll(/[^.!?]+[.!?]*/g)) {
+      if (tuluSentence(sentence, meaning !== '')) for (let i = 0; i < sentence.length; i++) whole.add(text.length + i);
+      text += sentence;
+    }
+    text += ' ';
+  }
   const parts: Part[] = [];
-  for (const token of text.match(/[A-Za-z][A-Za-z'-]*|[^A-Za-z]+/g) ?? []) {
+  for (const { 0: token, index } of text.matchAll(/[A-Za-z][A-Za-z'-]*|[^A-Za-z]+/g)) {
     const word = /[A-Za-z]/.test(token);
-    const tulu = word ? TULU.has(token.toLowerCase().replace(/'.*$/, '')) : parts.at(-1)?.tulu ?? false;
+    const tulu = word ? whole.has(index) || isTulu(token) : parts.at(-1)?.tulu ?? false;
     if (parts.length && parts.at(-1)!.tulu === tulu) parts.at(-1)!.text += token;
     else parts.push({ tulu, text: token });
   }
-  return parts.map((p) => ({ ...p, text: p.text.trim() })).filter((p) => /[A-Za-z]/.test(p.text));
+  return parts.map((p) => ({ ...p, text: p.text.replace(/\s+/g, ' ').trim() })).filter((p) => /[A-Za-z]/.test(p.text));
 }
 
 // English-letter Tulu to Kannada letters: longest spelling first. Casual spelling hides dental/retroflex, so the

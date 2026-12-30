@@ -235,6 +235,20 @@ export class Hud {
     this.objectiveText = text;
   }
 
+  /** Say in the menu which voice speaks Tulu, and how to get a better one. */
+  setTuluVoice(voice: 'Kannada' | 'Hindi' | null): void {
+    let note = document.getElementById('voice-note');
+    if (!note) {
+      note = document.createElement('div');
+      note.id = 'voice-note';
+      note.className = 'map-credit';
+      this.pauseOverlayEl.querySelector('.pause-card')?.append(note);
+    }
+    const windows = /Windows/.test(navigator.userAgent);
+    note.textContent = voice === 'Kannada' ? 'Tulu voice: Kannada'
+      : `Tulu voice: ${voice ?? 'English only'}. ${windows ? 'Microsoft Edge has better Kannada voices' : 'It sounds better if your device has a Kannada voice'}`;
+  }
+
   /** A saved game was picked up: the first screen says so. */
   welcomeBack = false;
 

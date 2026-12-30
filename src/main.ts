@@ -141,6 +141,9 @@ function bootstrap(map: MapWorld | null): void {
   const lights = { scene, sun, hemi, renderer };
   glow = applyTimeAt(hours, lights);
   const hud = new Hud(hudRoot, resumeGame, world.indoorRects, world.anchors.frontDoorOut);
+  const showVoice = (): void => hud.setTuluVoice(audio.tuluVoice());
+  showVoice();
+  window.speechSynthesis?.addEventListener?.('voiceschanged', showVoice);
   const touch = new TouchControls(input, canvas, () => pauseGame());
   if (touch.active) renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // phones: smooth before sharp
   if (map) hud.setRealMap(map.manifest.overview, map.manifest.street.route, friend.carSpawn.pos, map.manifest.yawDeg, map.manifest.seaMask);

@@ -2,7 +2,7 @@ import type { VehicleId } from './types';
 import { speechParts, toDevanagari, toKannada } from './tuluSpeech';
 
 export type Voice = 'man' | 'woman' | 'old man';
-const FEMALE = /heera|sapna|soumya|kavya|neerja|female/i;
+const FEMALE = /heera|sapna|ಸಪ್ನಾ|soumya|kavya|neerja|swara|स्वरा|kalpana|lekha|veena|isha|female/i; // Edge writes names in their own script
 
 /**
  * All sound is synthesised with Web Audio, so there are no audio files to ship. Speech uses the device's own voices.
@@ -102,6 +102,12 @@ export class GameAudio {
     if (!speech || this.muted) return;
     const woman = who === 'woman';
     const all = speech.getVoices();
+    // Browsers load their voices late: give them a moment, or the first Tulu line comes out in English
+    if (!all.length && !this.waited) {
+      this.waited = true;
+      window.setTimeout(() => this.say(text, who), 700);
+      return;
+    }
     // Best voice for a language: the right gender, then the higher-quality downloads (Enhanced, Premium, Natural)
     const best = (...langs: string[]): SpeechSynthesisVoice | undefined => {
       const fits = all.filter((v) => langs.some((l) => v.lang.replace('_', '-').toLowerCase().startsWith(l)));
@@ -126,6 +132,14 @@ export class GameAudio {
       line.rate = (who === 'old man' ? 0.85 : 0.95) * slower;
       speech.speak(line);
     }
+  }
+
+  private waited = false;
+
+  /** Which kind of voice this device has for Tulu; null when it can only read it as English. */
+  tuluVoice(): 'Kannada' | 'Hindi' | null {
+    const has = (lang: string): boolean => (window.speechSynthesis?.getVoices() ?? []).some((v) => v.lang.toLowerCase().startsWith(lang));
+    return has('kn') ? 'Kannada' : has('hi') ? 'Hindi' : null;
   }
 
   /** A small, steady pitch difference per kind of voice, so two speakers never sound identical. */
