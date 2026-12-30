@@ -152,7 +152,7 @@ export class Hud {
                 <button type="button" id="together-go"></button>
               </div>
               <input id="together-link" type="text" readonly aria-label="Invite link" hidden>
-              <p>Your friend starts at their own house, with their own car. Only someone with your link can join, one friend at a time, and you see each other walk and drive. Press <kbd>Enter</kbd> to type to each other; on a phone, tap <b>Chat</b>. Your name, messages and place in the game are passed on, not kept.</p>
+              <p>Your friend starts at their own house, with their own car. Only someone with your link can join, one friend at a time, and you see each other walk and drive. Walk up to their stopped car or scooter and press <kbd>E</kbd> to ride with them. Press <kbd>Enter</kbd> to type to each other; on a phone, tap <b>Chat</b>. Your name, messages and place in the game are passed on, not kept.</p>
             </details>
             <details class="pause-details teach-help">
               <summary>Teach Tulu</summary>

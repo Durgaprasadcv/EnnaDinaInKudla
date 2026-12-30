@@ -6,7 +6,8 @@ import { hasBadWord } from '../core/badWords';
 import type { VehicleId } from '../core/types';
 
 /** What the other player is doing. The order is what is sent: only add at the end. */
-export const PLACES = ['stand', 'walk', 'run', 'jump', 'sit', 'car', 'bike', 'friend', 'venue'] as const;
+export const PLACES = ['stand', 'walk', 'run', 'jump', 'sit', 'car', 'bike', 'friend', 'venue',
+  'in_car', 'in_bike', 'in_friend', 'in_venue'] as const; // in_: riding along in the other player's vehicle
 export type Place = (typeof PLACES)[number];
 
 export interface Spot {
@@ -67,6 +68,9 @@ export class Smoother {
   clear(): void { this.list = []; this.offset = Infinity; }
 }
 export const isVehicle = (place: Place): place is VehicleId => place === 'car' || place === 'bike' || place === 'friend' || place === 'venue';
+
+/** Whose vehicle they ride along in: yours, of this kind. */
+export const alongIn = (place: Place): VehicleId | null => (place.startsWith('in_') ? (place.slice(3) as VehicleId) : null);
 
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32 that are easy to tell apart, so every random byte is fair
 export const newCode = (): string => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => LETTERS[b % 32]).join('');

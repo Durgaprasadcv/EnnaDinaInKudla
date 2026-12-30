@@ -1,6 +1,6 @@
 // Run: npm run check:together   Playing together: messages, smoothing, links, and the room that passes them on.
 import assert from 'node:assert/strict';
-import { cleanName, cleanSay, codeIn, newCode, pack, roleIn, Smoother, Together, unpack, type Spot } from '../src/net/together';
+import { alongIn, cleanName, cleanSay, codeIn, newCode, pack, roleIn, Smoother, Together, unpack, type Spot } from '../src/net/together';
 import * as THREE from 'three';
 import { InteractionSystem } from '../src/player/interaction';
 import { Room, ROOM_CODE } from '../server/chat/room.js';
@@ -10,6 +10,12 @@ const spot = (x: number, over: Partial<Spot> = {}): Spot => ({ place: 'walk', x,
 // What is sent arrives as it was; anything else is ignored
 assert.deepEqual(unpack(JSON.parse(pack(1234.6, spot(1.234, { place: 'bike', signal: -1, yaw: 1 })))), { at: 1235, spot: spot(1.23, { place: 'bike', signal: -1, yaw: 1 }) });
 for (const bad of [null, {}, [], [1, 2], [1, 99, 0, 0, 0, 0, 0, 0, 0, 0, 0], [1, 1, 1e9, 0, 0, 0, 0, 0, 0, 0, 0], [1, 1, '0', 0, 0, 0, 0, 0, 0, 0, 0], [1, 1, null, 0, 0, 0, 0, 0, 0, 0, 0]]) assert.equal(unpack(bad), null, JSON.stringify(bad));
+
+// Riding along in the other player's vehicle
+assert.deepEqual(['in_car', 'in_venue', 'car', 'sit'].map((p) => alongIn(p as Spot['place'])), ['car', 'venue', null, null]);
+assert.equal(unpack(JSON.parse(pack(1, spot(3, { place: 'in_bike' }))))!.spot.place, 'in_bike');
+assert.ok(unpack(JSON.parse(pack(1, spot(3, { place: 'venue' }))))!.spot.place === 'venue'); // the numbers sent for the others stay the same
+assert.equal(JSON.parse(pack(1, spot(3, { place: 'venue' })))[1], 8);
 
 // Smooth between messages, 150 ms behind; their clock may be anything
 const s = new Smoother();
