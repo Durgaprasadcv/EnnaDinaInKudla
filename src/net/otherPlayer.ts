@@ -8,7 +8,7 @@ import { FriendCarController } from '../vehicles/friendCarController';
 import type { VehicleBase } from '../vehicles/vehicleBase';
 import { VenueController } from '../vehicles/venueController';
 import { FRIEND_LOOK, VENUE_LOOK } from '../world/friend';
-import { alongIn, isVehicle, type Role, type Spot } from './together';
+import { alongIn, isSharedVehicle, isVehicle, type Role, type Spot } from './together';
 
 export const LOOKS: Record<Role, Look> = { home: MY_LOOK, friend: FRIEND_LOOK, venue: VENUE_LOOK };
 const MAKE = { car: CarController, bike: BikeController, friend: FriendCarController, venue: VenueController };
@@ -49,6 +49,7 @@ export class OtherPlayer {
       if (this.group.visible) for (const v of Object.values(this.vehicles)) v.group.visible = false; // forget where it was parked
       this.group.visible = false;
       if (this.rig.root.parent !== this.group) this.group.add(this.rig.root); // out of your vehicle
+      mine.car.group.visible = mine.bike.group.visible = true;
       if (this.role !== 'home') mine[this.role].group.visible = true;
       return;
     }
@@ -62,7 +63,18 @@ export class OtherPlayer {
     const riding = isVehicle(place) ? place : null, along = alongIn(place);
     if (riding) this.vehicle(riding).group.visible = true;
     for (const v of Object.values(this.vehicles)) {
-      if (v.id === riding) v.mirror(spot, dt);
+      if (isSharedVehicle(v.id)) {
+        const local = mine[v.id];
+        const remoteDriving = v.id === riding && !local.isOccupied;
+        local.group.visible = !remoteDriving;
+        v.group.visible = remoteDriving;
+        if (remoteDriving) {
+          v.mirror(spot, dt);
+          local.parkAt(v.parking());
+        } else {
+          v.isOccupied = false;
+        }
+      } else if (v.id === riding) v.mirror(spot, dt);
       else {
         v.isOccupied = false;
         if (v.id !== this.carriesYou && v.position.distanceTo(mine[v.id].position) < 2) v.group.visible = false;

@@ -32,7 +32,7 @@ import { TouchControls } from './ui/touchControls';
 import { GREETINGS, repliesTo } from './world/talk';
 import { touchWords } from './ui/touchWords';
 import { GuideMarker, type GuideGoal } from './ui/guideMarker';
-import { Together, alongIn, roleIn, type Role, type Spot } from './net/together';
+import { Together, alongIn, isSharedVehicle, roleIn, type Role, type SharedVehicle, type Spot } from './net/together';
 import { LOOKS, OtherPlayer, PASSENGER_SEAT } from './net/otherPlayer';
 import { SharedSky, hoursTo, hornVolume } from './net/sharedSky';
 import { TogetherMenu } from './ui/togetherMenu';
@@ -532,6 +532,9 @@ function bootstrap(map: MapWorld | null): void {
       interact: door.toggle,
     }));
   }
+  const rideAccess = new Set<SharedVehicle>();
+  const canDrive = (id: VehicleId): boolean =>
+    store.hasKey(id) || (isSharedVehicle(id) && together.on && rideAccess.has(id));
   for (const id of Object.keys(vehicles) as VehicleId[]) {
     const vehicle = vehicles[id];
     const keysNeeded = VEHICLE_TEXT[id].need;
@@ -542,18 +545,19 @@ function bootstrap(map: MapWorld | null): void {
       available: () => vehicle.group.visible,
       radius: { car: 3.4, bike: 2.9, friend: 4.8, venue: 3.4 }[id],
       getPrompt: () => {
-        if (store.hasKey(id)) {
+        if (canDrive(id)) {
           return VEHICLE_TEXT[id].enter;
         }
         return keysNeeded;
       },
       interact: () => {
-        if (!store.hasKey(id)) {
+        if (!canDrive(id)) {
           store.showNotice(keysNeeded);
           return;
         }
         // Keep pointer lock active when mounting so driving never triggers a pause.
         const takeSeat = (): void => {
+          if (!vehicle.group.visible) return;
           player.setAvatarVisible(false);
           vehicle.enter();
           driving = id;
@@ -603,6 +607,14 @@ function bootstrap(map: MapWorld | null): void {
   const otherPlayer = new OtherPlayer();
   const playerChat: PlayerChat = new PlayerChat(hudRoot, together, typing, (text) => otherPlayer.say(text));
   touch.onChat = () => { if (!store.paused && !chat.isOpen) playerChat.open(); };
+  const pendingParking = new Map<SharedVehicle, number[]>();
+  together.onPark = (id, pose) => pendingParking.set(id, pose);
+  const resetChatRoom = together.onRoomChange;
+  together.onRoomChange = () => {
+    resetChatRoom();
+    pendingParking.clear();
+    rideAccess.clear();
+  };
   let seenBefore = false;
   scene.add(otherPlayer.group);
 
@@ -676,6 +688,7 @@ function bootstrap(map: MapWorld | null): void {
       const seat = { pos: passengerEye(v), yaw: v.yaw };
       player.beginSitDown({ seat, stand: seat, eyeHeight: 0, pitch: -0.04 }, world, camera, () => {
         store.setMode('RESTING');
+        if (isSharedVehicle(v.id)) rideAccess.add(v.id);
         store.showNotice(`Riding with ${together.name}. Look around; press E to get out when stopped`, 5);
       });
     },
@@ -691,7 +704,8 @@ function bootstrap(map: MapWorld | null): void {
     const rideEnded = driverAway || driverLeft;
     if (!getOut && !rideEnded) return;
     if (!rideEnded && !v.canExit()) return store.showNotice(`Ask ${together.name} to stop first`);
-    const spot = v.getExitPosition(groundWorld, visibleVehicles().map((one) => one.getCollider()), true);
+    const nearbyVehicles = visibleVehicles().filter((one) => !isSharedVehicle(v.id) || one.id !== v.id);
+    const spot = v.getExitPosition(groundWorld, nearbyVehicles.map((one) => one.getCollider()), true);
     if (!spot && !rideEnded) return store.showNotice('No room to get out here');
     const { x, y, z } = spot ?? { x: v.position.x, y: world.groundHeightAt(v.position.x, v.position.z) ?? v.position.y, z: v.position.z };
     player.setStandSpot(x, y, z, v.yaw);
@@ -1009,6 +1023,11 @@ function bootstrap(map: MapWorld | null): void {
     // While your friend plays, the neighbour they stand for is not also waiting at their house
     if (ROLE === 'home' && !friendRide) friend.setPlayed(seenBefore && together.role === 'friend');
     otherPlayer.update(seen, together.name, together.role, dt, now / 1000, camera.position, vehicles, together.role !== 'home' && store.hasKey(together.role));
+    for (const [id, pose] of pendingParking) {
+      if (seen?.spot.place === id) continue;
+      if (!vehicles[id].isOccupied) vehicles[id].parkAt(pose);
+      pendingParking.delete(id);
+    }
     updateGuest(seen && alongIn(seen.spot.place));
     const offer = passengerOffer();
     Object.assign(rideSpot, offer ? { x: offer.position.x, y: offer.position.y + 1, z: offer.position.z } : { x: 0, y: 1e6, z: 0 });
@@ -1198,6 +1217,7 @@ function bootstrap(map: MapWorld | null): void {
               activeVehicle.swingDoor(exitSpot.x, exitSpot.z, 1.5);
               const path = activeVehicle.boardingPath(exitSpot.x, exitSpot.z);
               activeVehicle.exit();
+              if (isSharedVehicle(activeVehicle.id)) together.park(activeVehicle.id, activeVehicle.parking());
               driving = null;
               player.placeAt(exitSpot.x, exitSpot.y, exitSpot.z, exitSpot.yaw);
               if (path) player.beginAlighting(path, exitSpot);

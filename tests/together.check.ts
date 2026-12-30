@@ -64,6 +64,21 @@ assert.equal(exchanging.other(performance.now()), null);
 receive(['hi', 'Guest', `map:${'b'.repeat(64)}`, 'friend']);
 assert.equal(exchanging.status, 'elsewhere');
 
+// A parking packet changes only a supported vehicle, inside a matched room.
+const parking = new Together('https://chat.test', 'loop', 'home', () => '');
+const handedOff: unknown[] = [];
+parking.onPark = (id, pose) => handedOff.push([id, pose]);
+const receiveParking = (data: unknown): void => parking['hear'](JSON.stringify(data));
+const pose = [125, 2, -230, Math.PI / 2, 0, 0];
+receiveParking(['park', 'car', ...pose]);
+receiveParking(['hi', 'Guest', 'loop', 'friend']);
+receiveParking(['park', 'car', ...pose]);
+receiveParking(['park', 'bike', ...pose]);
+receiveParking(['park', 'friend', ...pose]);
+receiveParking(['park', 'bike', 30_000, ...pose.slice(1)]);
+receiveParking(['park', 'car', ...pose.slice(1)]);
+assert.deepEqual(handedOff, [['car', pose], ['bike', pose]]);
+
 // What is out of sight, such as a car a friend is out with, has no prompt and cannot be used
 let there = true, used = 0;
 const things = new InteractionSystem();

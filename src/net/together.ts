@@ -107,6 +107,9 @@ export type Status = 'off' | 'connecting' | 'waiting' | 'together' | 'full' | 'e
 
 const MOVING = 100, STILL = 2000, PING = 10_000, DEAD = 25_000; // ms
 
+export type SharedVehicle = 'car' | 'bike';
+export const isSharedVehicle = (id: unknown): id is SharedVehicle => id === 'car' || id === 'bike';
+
 export class Together {
   status: Status = 'off';
   name = 'Player 2';
@@ -117,6 +120,8 @@ export class Together {
   /** They typed something. */
   onSay: (text: string) => void = () => {};
   onRoomChange: () => void = () => {};
+  onPark: (id: SharedVehicle, pose: number[]) => void = () => {};
+  private readonly parking = new Map<SharedVehicle, number[]>();
   /** Their time and weather, or their horn. The values are not checked yet. */
   onTell: (kind: 'sky' | 'horn', values: readonly unknown[]) => void = () => {};
   private readonly mayHonk = fewAtATime();
@@ -147,6 +152,7 @@ export class Together {
     this.leave();
     if (this.code !== code) {
       this.code = code;
+      this.parking.clear();
       this.onRoomChange();
     }
     this.tries = 0;
@@ -165,12 +171,25 @@ export class Together {
 
   /** Call every frame with where you are. */
   send(spot: Spot, now: number): void {
+    if (isSharedVehicle(spot.place)) this.parking.delete(spot.place);
     if (this.status !== 'together' || this.socket?.readyState !== WebSocket.OPEN) return;
     const said = pack(0, spot), changed = said !== this.last;
     if (now - this.sentAt < (changed ? MOVING : STILL)) return;
     this.sentAt = now;
     this.last = said;
     this.socket.send(pack(now, spot));
+  }
+
+  park(id: SharedVehicle, pose: number[]): void {
+    if (!this.on) return;
+    this.parking.set(id, pose);
+    this.sendParking(id, pose);
+  }
+
+  private sendParking(id: SharedVehicle, pose: number[]): void {
+    if (this.status === 'together' && this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(['park', id, ...pose]));
+    }
   }
 
   tell(kind: 'sky' | 'horn', values: ReadonlyArray<number | string>): void {
@@ -237,6 +256,14 @@ export class Together {
       this.name = cleanName(data[1]);
       this.role = data[3] === 'friend' || data[3] === 'venue' ? data[3] : 'home';
       this.set(data[2] === this.world ? 'together' : 'elsewhere');
+      for (const [id, pose] of this.parking) this.sendParking(id, pose);
+    } else if (Array.isArray(data) && data[0] === 'park') {
+      const [, id, ...pose] = data;
+      if (this.status !== 'together' || !isSharedVehicle(id) || pose.length !== 6 ||
+          !pose.every((v) => typeof v === 'number' && Number.isFinite(v)) ||
+          Math.abs(pose[0]) > 20_000 || Math.abs(pose[1]) > 5_000 || Math.abs(pose[2]) > 20_000) return;
+      this.parking.delete(id);
+      this.onPark(id, pose);
     } else if (Array.isArray(data) && (data[0] === 'sky' || data[0] === 'horn')) {
       if (this.status === 'together' && (data[0] === 'sky' || this.mayHonk(performance.now()))) this.onTell(data[0], data.slice(1));
     } else if (Array.isArray(data) && data[0] === 'say') {
@@ -245,6 +272,7 @@ export class Together {
     } else if (Array.isArray(data)) {
       const heard = this.status === 'together' ? unpack(data) : null;
       if (!heard) return;
+      if (isSharedVehicle(heard.spot.place)) this.parking.delete(heard.spot.place);
       this.heardAt = performance.now();
       this.smoother.add(heard.at, heard.spot, this.heardAt);
     } else if (typeof data === 'object' && data !== null && 'n' in data) {
