@@ -6,6 +6,7 @@ import { GameAudio } from './core/audio';
 import { TIME_OF_DAY, TIME_ORDER, PRESET_HOUR, MINUTES_PER_DAY, applyTimeAt, clockText, realSunOffset } from './core/timeOfDay';
 import { InputManager } from './core/input';
 import type { AABBCollider, InputState, SeatSpec, VehicleId } from './core/types';
+import { clearSave, readSave, saveSpot, writeSave } from './core/save';
 import { DEFAULT_HOUSE_LAYOUT } from './world/houseLayout';
 import { buildWorld } from './world/buildWorld';
 import { PRACTICE_TOUR, tourDestination, tourGuide } from './world/driveTour';
@@ -41,6 +42,9 @@ declare global {
     };
   }
 }
+
+/** The real map and the practice loop keep separate saves. */
+const slotFor = (map: MapWorld | null): string => `kudla-save-${map ? 'map' : 'loop'}`;
 
 function bootstrap(map: MapWorld | null): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -95,6 +99,7 @@ function bootstrap(map: MapWorld | null): void {
     audio.pause();
     input.clearAll();
     input.exitPointerLock();
+    saveNow();
   };
 
   const input = new InputManager(canvas, {
@@ -575,6 +580,9 @@ function bootstrap(map: MapWorld | null): void {
   };
 
   const resetAll = (): void => {
+    clearSave(SLOT);
+    hud.welcomeBack = false;
+    spot = null;
     tourAt = 0;
     hud.setTour(null);
     chat.close();
@@ -601,6 +609,56 @@ function bootstrap(map: MapWorld | null): void {
     store.setPaused(true);
   };
 
+  // Progress is saved every few seconds, on pause and when the page closes; the real map and the practice loop apart
+  const SLOT = slotFor(map);
+  let spot: number[] | null = null; // last place on foot, for closing the game on a bench or half way into a car
+  let savedAt = 0;
+  const saveNow = (): void => {
+    if (!hasStarted) return;
+    if (ride || (store.mode === 'WALKING' && !player.isTransitioning())) spot = [...player.position.toArray(), player.yaw];
+    const [homeX, , homeZ] = world.anchors.frontDoorOut.pos;
+    const out = spot && Math.hypot(spot[0] - homeX, spot[2] - homeZ) > 30;
+    writeSave(SLOT, {
+      hours, tourAt, muted: audio.muted, friendIn: friendRide, keys: [...store.heldKeys],
+      vehicles: { car: car.parking(), bike: bike.parking(), friend: friendCar.parking() },
+      at: driving ?? (out ? spot! : 'desk'),
+    });
+  };
+  window.addEventListener('pagehide', saveNow);
+
+  /** Put everything back as saved. The camera needs one frame, as the game opens paused. */
+  const restore = (): void => {
+    const save = readSave(SLOT);
+    const place = save && saveSpot(save);
+    // Without the ground there (a map tile that did not load), start fresh rather than in mid-air
+    if (!save || (place && world.groundHeightAt(place[0], place[2], place[1]) === null)) return;
+    hours = save.hours;
+    glow = applyTimeAt(hours, lights);
+    tourAt = Math.min(save.tourAt, tour.length);
+    store.setHeldKeys(save.keys);
+    for (const v of allVehicles) v.parkAt(save.vehicles[v.id]);
+    if (save.friendIn) {
+      friendRide = save.friendIn;
+      friend.getIn(vehicles[friendRide].bodyTilt, PASSENGER_SEAT[friendRide]);
+    }
+    if (save.muted) document.body.classList.toggle('muted', audio.toggleMute());
+    hud.welcomeBack = true;
+    if (!place) return;
+    refreshNear(place[0], place[2], place[1]);
+    if (typeof save.at === 'string') {
+      driving = save.at as VehicleId;
+      player.setAvatarVisible(false);
+      vehicles[driving].enter();
+      store.setMode(driving === 'bike' ? 'RIDING_BIKE' : 'DRIVING_CAR');
+      vehicles[driving].update(0.016, idleInput, [...groundWorld.solidColliders, ...otherColliders(driving)], camera, store.cameraView, world.groundHeightAt, nearWorld.cameraBlockers);
+    } else {
+      spot = place;
+      player.placeAt(place[0], place[1], place[2], place[3]);
+      store.setMode('WALKING');
+      player.updateWalking(0.016, idleInput, nearWorld, allVehicles.map((v) => v.getCollider()), camera);
+    }
+  };
+
   const getActiveVehicle = (): VehicleBase | null => {
     return driving ? vehicles[driving] : null;
   };
@@ -622,6 +680,7 @@ function bootstrap(map: MapWorld | null): void {
 
   // Set initial seated camera frame before first click
   player.updateSeated(0.016, 0, idleInput, camera);
+  restore();
 
   let lastTime = performance.now();
   let elapsed = 0;
@@ -650,6 +709,10 @@ function bootstrap(map: MapWorld | null): void {
     if (!store.paused) {
       elapsed += dt;
       store.tick(dt);
+      if (elapsed - savedAt > 3) {
+        savedAt = elapsed;
+        saveNow();
+      }
 
       if (inputState.timeCyclePressed) {
         // Skip ahead to the next preset hour
@@ -903,7 +966,12 @@ function bootstrap(map: MapWorld | null): void {
 // The owner can load a baked map in development, and in the full-map build (npm run build:full, for a few friends).
 // The public build (npm run build) always uses the fictional loop.
 if (import.meta.env.DEV || import.meta.env.VITE_FULL_MAP === '1') {
-  void loadLocalMap().then(bootstrap);
+  void loadLocalMap().then(async (map) => {
+    const save = map && readSave(slotFor(map));
+    const place = save && saveSpot(save);
+    if (place) await map.loadAround(place[0], place[2]);
+    bootstrap(map);
+  });
 } else {
   bootstrap(null);
 }

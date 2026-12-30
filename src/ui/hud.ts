@@ -130,7 +130,7 @@ export class Hud {
               <kbd>T</kbd><span>Time of day</span>
               <kbd>M</kbd><span data-sound>Sound: </span>
               <kbd>Esc</kbd><span>Pause</span>
-              <kbd>R</kbd><span>Back to desk</span>
+              <kbd>R</kbd><span>Start over at your desk</span>
               </div>
             </details>
             <details class="pause-details">
@@ -235,6 +235,9 @@ export class Hud {
     this.objectiveText = text;
   }
 
+  /** A saved game was picked up: the first screen says so. */
+  welcomeBack = false;
+
   setClock(text: string, night: boolean): void {
     const label = `${night ? '☾' : '☀'} ${text}`;
     const el = (this.clockEl ??= document.getElementById('hud-clock')!);
@@ -268,8 +271,8 @@ export class Hud {
     if (snapshot.paused) {
       this.pauseSubtitleEl.textContent = hasStarted
         ? `Paused — ${MODE_LABELS[snapshot.mode]}`
-        : 'Start at your desk and take a drive around Kudla.';
-      this.pauseCtaEl.textContent = hasStarted ? 'Resume' : 'Play';
+        : this.welcomeBack ? 'Welcome back! Carry on where you left off.' : 'Start at your desk and take a drive around Kudla.';
+      this.pauseCtaEl.textContent = hasStarted ? 'Resume' : this.welcomeBack ? 'Continue' : 'Play';
     }
 
     // Subtle drag-to-look hint tucked under top-left card (never over the character)

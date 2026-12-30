@@ -101,6 +101,19 @@ export abstract class VehicleBase {
     this.syncTransform();
   }
 
+  /** Where it stands, for saving: x, y, z, yaw, and its tilt on the slope. */
+  parking(): number[] {
+    return [...this.position.toArray(), this.yaw, this.slopePitch, this.slopeRoll];
+  }
+
+  parkAt([x, y, z, yaw, pitch, roll]: number[]): void {
+    this.position.set(x, y, z);
+    this.yaw = yaw;
+    this.slopePitch = pitch;
+    this.slopeRoll = roll;
+    this.syncTransform();
+  }
+
   getSpeedKmh(): number {
     return Math.abs(this.speed) * 3.6;
   }
