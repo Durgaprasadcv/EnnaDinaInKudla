@@ -916,13 +916,19 @@ function bootstrap(map: MapWorld | null): void {
   const saveNow = (): void => {
     if (!hasStarted) return;
     if (ride || aboard || (store.mode === 'WALKING' && !player.isTransitioning())) spot = [...player.position.toArray(), player.yaw];
+    // A friend's car, driven without its key: next time you stand beside it, as a save with you in it would not open
+    const own = driving && store.hasKey(driving) ? driving : null;
+    if (driving && !own) {
+      const [x, y, z, yaw] = vehicles[driving].parking();
+      spot = [x + Math.cos(yaw) * CONFIG.exit.sideOffset, y, z - Math.sin(yaw) * CONFIG.exit.sideOffset, yaw];
+    }
     const [homeX, , homeZ] = world.anchors.frontDoorOut.pos;
     const out = spot && (ROLE !== 'home' || Math.hypot(spot[0] - homeX, spot[2] - homeZ) > 30);
     if (ROLE !== 'home' && !driving && !spot) return;
     writeSave(SLOT, {
       hours, tourAt, muted: audio.muted, friendIn: friendRide, keys: [...store.heldKeys],
       vehicles: { car: car.parking(), bike: bike.parking(), friend: friendCar.parking(), venue: venue.parking() },
-      at: driving ?? (out ? spot! : 'desk'), ...house.kitchen.stock(), watered: chores.watered(),
+      at: own ?? (out ? spot! : 'desk'), ...house.kitchen.stock(), watered: chores.watered(),
     });
   };
   window.addEventListener('pagehide', saveNow);

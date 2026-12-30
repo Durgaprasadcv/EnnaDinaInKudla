@@ -21,6 +21,7 @@ for (const text of [null, '', '{', 'null', '[]', '"x"']) assert.equal(parseSave(
 for (const bad of [
   { v: 2 }, { hours: 24 }, { hours: null }, { keys: 'car' }, { tourAt: -1 }, { tourAt: 1.5 }, { at: 'moon' }, { at: [1, 2, null, 0] },
   { at: 'friend' }, // no key for it
+  { at: 'car', keys: ['venue'] }, // a friend's Jimny: main.ts saves the place beside it instead
   { at: 'venue', keys: ['venue'] }, // saved before there was one
   { vehicles: { ...good.vehicles, venue: [1] } },
   { vehicles: { ...good.vehicles, car: [1, 2] } }, { vehicles: { ...good.vehicles, car: [1e9, 0, 0, 0, 0, 0] } }, { vehicles: null },
