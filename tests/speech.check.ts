@@ -1,6 +1,6 @@
 // Run: npm run check:speech   How Tulu lines are split and spelled for the device voices.
 import assert from 'node:assert/strict';
-import { speechParts, toDevanagari, toKannada, transliterate } from '../src/core/tuluSpeech';
+import { setSpelling, speechParts, toDevanagari, toKannada, transliterate } from '../src/core/tuluSpeech';
 
 // Converted letters match the game's hand-written spellings
 assert.equal(transliterate('ullar'), 'ಉಲ್ಲರ್');
@@ -35,4 +35,10 @@ assert.deepEqual(speechParts('Aye panpe kelasa undu [He says there is work]. Com
 assert.deepEqual(speechParts('My tea shop is just here, Maaraya! Fresh and hot.').map((p) => [p.tulu, p.text]), [
   [false, 'My tea shop is just here,'], [true, 'Maaraya!'], [false, 'Fresh and hot.'],
 ]);
+// The owner's Kannada letters come first, also for the game's own words and new ones
+setSpelling([['Encha', 'ಎಂಚಾ'], ['gammath', 'ಗಮ್ಮತ್'], ['bad'], null]);
+assert.equal(toKannada('encha gammath'), 'ಎಂಚಾ ಗಮ್ಮತ್');
+assert.deepEqual(speechParts('Gammath!').map((p) => p.tulu), [true]);
+setSpelling(undefined);
+assert.equal(toKannada('encha'), 'ಎಂಚ');
 console.log('speech check ok');

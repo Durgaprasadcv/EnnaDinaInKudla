@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { hasBadWord } from '../src/core/badWords.ts';
+import { WORDS } from '../src/core/tuluWords.ts';
 import worker from '../server/chat/worker.js';
 import { relevant } from '../server/chat/words.js';
 
@@ -83,7 +84,7 @@ assert.deepEqual(await call('/share', { tulu: 'zumbe kelta', meaning: 'other' })
 assert.deepEqual(await forget('zumbe kelta'), { status: 200, removed: true, approved: true });
 assert.deepEqual((await call('/words')).phrases, [['Zumbe kelta', 'the ferry is very late']]);
 await call('/', { text: 'zumbe kelta' });
-assert.match(seen.at(-1).messages[0].content, /local people[^\n]*\n- "Zumbe kelta" means "the ferry is very late"/);
+assert.match(seen.at(-1).messages[0].content, /local people[^\n]*\n- Zumbe kelta = the ferry is very late/);
 assert.equal((await own({ do: 'save', tulu: 'bus batthundu', meaning: 'the bus came' })).approved.length, 2); // added directly
 assert.equal((await own({ do: 'save', id: item.id, tulu: 'Bus batthundu', meaning: 'The bus came.' })).status, 409);
 
@@ -98,7 +99,7 @@ assert.equal((await call('/', { text: 'hello' })).status, 503);
 aiSays = 'Yedde undu!';
 assert.deepEqual((await own({ do: 'unblock', word: 'donkey' })).blocked, []);
 assert.equal((await call('/', { text: 'hello', taught: [['shit', 'x'], ['popundu', 'going']] })).status, 200);
-assert.match(seen.at(-1).messages[0].content, /"popundu" means "going"/);
+assert.match(seen.at(-1).messages[0].content, /- popundu = going/);
 assert.doesNotMatch(seen.at(-1).messages[0].content, /"shit"/);
 assert.equal((await own({ do: 'delete', id: item.id })).approved.length, 1);
 
@@ -128,17 +129,35 @@ assert.deepEqual((await call('/words')).edits, []);
 const kuda = lists.approved.find((p) => p.tulu === 'Kuda bale!');
 await own({ do: 'save', id: kuda.id, tulu: 'Kudora bale!', meaning: 'Come once more!' });
 assert.deepEqual((await call('/words')).edits, [['Kuda bale!', 'Kudora bale!', 'Come once more!']]);
-await call('/', { text: 'hi' });
+await call('/', { text: 'yaan' });
 const told = seen.at(-1).messages[0].content;
-assert.match(told, /"Kudora bale!" means "Come once more!"/);
+assert.match(told, /- Kudora bale! = Come once more!/);
 assert.doesNotMatch(told, /Everyday Tulu: Namaskara|Kuda bale/);
 
 // The grammar and the words that fit go along when Tulu is spoken or asked about, not with plain English
 const sent = async (text) => { await call('/', { text }); return seen.at(-1).messages[0].content; };
-assert.match(await sent('yaan kode poye'), /How Tulu works[\s\S]*- "kode" means "yesterday"/);
-assert.doesNotMatch(await sent('yaan kode poye'), /- "tiger"|- "pili"/);
-assert.match(await sent('How do I say yesterday in Tulu?'), /- "kode" means "yesterday"/);
+assert.match(await sent('yaan kode poye'), /How Tulu works[\s\S]*- kode = yesterday/);
+assert.doesNotMatch(await sent('yaan kode poye'), /- pili/);
+assert.match(await sent('How do I say yesterday in Tulu?'), /- kode = yesterday/);
 assert.doesNotMatch(await sent('Where is the beach?'), /How Tulu works/);
+
+// The word list: filled for the owner, whose corrections reach the AI and the voice
+lists = await own({ do: 'list' });
+assert.equal(lists.words.length, WORDS.length);
+assert.deepEqual((await call('/words')).spelling, []);
+const kode = lists.words.find((w) => w.tulu === 'kode');
+await own({ do: 'word', id: kode.id, tulu: 'Kode', kannada: 'ಕೋಡೆ್', meaning: 'the day before today' });
+assert.equal((await own({ do: 'word', tulu: 'gammath', kannada: '', meaning: 'fun, great' })).words.length, WORDS.length + 1);
+assert.deepEqual((await call('/words')).spelling, [['kode', 'ಕೋಡೆ್']]);
+assert.match(await sent('yaan kode poye, gammath aand'), /- kode = the day before today[\s\S]*- gammath = fun, great|- gammath = fun, great[\s\S]*- kode = the day before today/);
+assert.equal((await own({ do: 'word', tulu: 'KODE', kannada: '', meaning: 'x' })).status, 409);
+assert.equal((await own({ do: 'word', tulu: 'x', kannada: 'latin', meaning: 'x' })).status, 400);
+assert.equal((await own({ do: 'word', tulu: 'two words', kannada: '', meaning: 'x' })).status, 400);
+assert.equal((await call('/review', { do: 'word', tulu: 'x', meaning: 'x' }, { origin: 'https://chat.test', key: 'wrong password here' })).status, 401);
+assert.equal((await own({ do: 'deleteWord', id: kode.id })).words.length, WORDS.length); // and it stays deleted
+assert.doesNotMatch(await sent('yaan kode poye'), /- kode =/);
+// Plain English gets a short prompt: the free allowance lasts longer
+assert.ok((await sent('What should I eat here?')).split('\n- ').length < 40);
 
 // A database that is down leaves the chat working
 const log = console.log; console.log = () => {};

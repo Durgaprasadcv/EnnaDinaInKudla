@@ -57,7 +57,7 @@ assert.equal(seen[1].input.messages.at(-1).content.length, 300);
 // Taught sentences reach the prompt, tidied; damaged ones are dropped
 assert.doesNotMatch(messages[0].content, /player taught you/);
 await send({ text: 'hi', taught: [['Yaan\npopundu', 'I am "going"'], ['alone'], null, 7] });
-assert.match(seen.at(-1).input.messages[0].content, /player taught you[^\n]*\n- "Yaan popundu" means "I am 'going'"\n\n/);
+assert.match(seen.at(-1).input.messages[0].content, /player taught you[^\n]*\n- Yaan popundu = I am 'going'\n\n/);
 assert.equal((await send({ text: 'hi', taught: 'nonsense' })).status, 200);
 
 assert.equal((await send({ text: 'hi' }, {}, { Origin: 'https://evil.test' })).status, 403);

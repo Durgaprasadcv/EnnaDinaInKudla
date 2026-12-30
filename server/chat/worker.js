@@ -1,15 +1,14 @@
 // Chat backend for the game's characters: a free Cloudflare Worker. See README.md here.
 // POST { who, text, history: [{ me, them }], taught: [[tulu, meaning]] } -> { reply }
-// GET /words -> { phrases: [[tulu, meaning]], edits: [[original, tulu, meaning]] }   POST /share, /review: see words.js
+// GET /words -> { phrases: [[tulu, meaning]], edits: [[original, tulu, meaning]], spelling: [[tulu, kannada]] }   POST /share, /review: see words.js
 import { hasBadWord } from '../../src/core/badWords.ts';
-import { WORDS } from '../../src/core/tuluWords.ts';
 import { clean, matching, pairOf, relevant, review, reviewPage, share, sharedWords } from './words.js';
 
 // Tried in order. None is on Cloudflare's paid-only list (checked 29 Dec 2026).
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-30.6';
+const VERSION = '2026-12-30.7';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -69,8 +68,8 @@ export const wholeSentences = (text) => {
 
 // Reminders added last, only for the topic asked about
 const TOPICS = [
-  [/power|current|load.?shed|electric|light (?:gone|went)/i, 'There is no power-cut data. Say you do not know if there is a power cut today.'],
-  [/traffic|jam|bus|road/i, 'There is no live traffic or bus data. If asked about jams or buses today, say you do not know.'],
+  [/power|current|load.?shed|electric|light (?:gone|went)/i, 'There is no power-cut data. If asked whether there is a power cut today, say you do not know. If the player tells you about one, just react to it.'],
+  [/traffic|jam|bus|road/i, 'There is no live traffic or bus data. If asked about jams or buses today, say you do not know. If the player tells you a bus is coming or the road is busy, believe them and react to it.'],
   [/trend/i, 'For trending, use only the Google Trends list, and call it that.'],
   [/score|cricket|match|wicket/i, 'For cricket, use only the ESPNcricinfo lines, copied exactly.'],
   [/news|headline|happening/i, 'For news, use only the listed headlines, and name the paper.'],
@@ -91,6 +90,7 @@ How Tulu works:
 - The verb comes last: "Yaan ini illag barpe" (I am coming home today).
 - I come: barpe. You come: barpar. He comes: barpe. She comes: barpal. They come: barper. It comes: barpundu. I came: batte. It does not come: barpuji. Other verbs go the same way: pope (I go), popar (you go), poye (I went); malpuve (I do), malte (I did).
 - Endings: illag (to the house), illad (in the house), illada (of the house). Must: povodu (must go), tinodu (must eat).
+- A question ends in -a: "Bus barpunda?" asks if the bus is coming, "Bus barpundu" tells you it is. React to what you are told; "Enk teriyiji" is only for a question.
 - nama is "we" with the listener, enkulu is "we" without the listener. Be polite: eer, not ee.
 - These are Kannada, never use them: naanu, neenu, neevu, yenu, elli, yaake, hege, yaaru, hogu, baa, maadu, mane, oota, beda, illa for "no", ivattu, naale, nanna, ninna, chennagide, houdu. In Tulu: yaan, ee, eer, dada, olpa, daayeg, encha, yer, po, bale, malpu, illa (house), vanas, bodchi, ijji, ini, elle, enna, eerena, yedde undu, andu.
 - The verb ending follows who does it: yaan barpe, eer barpar, never "yaan barpundu".
@@ -101,18 +101,22 @@ Answers in this pattern:
 - "Eer olpa popar?" -> "Yaan kadalg pope. Eer barpara?" [I am going to the sea. Will you come?]
 - "Yaan illag pope" -> "Aavu, eer pole. Bokka thikkuga!" [Okay, you go. See you later!]
 - "Yaan kode batte" -> "Yedde! Eer kode olpa poyer?" [Good! Where did you go yesterday?]
+- "Bus barpundu" -> "Yedde! Eer bus-d olpa popar?" [Good! Where are you going by bus?]
 - "Dada malpar?" -> "Yaan chaa parpe." [I am drinking tea.]
-- What you do not know -> "Enk teriyiji." [I don't know.]`;
+- A question you cannot answer -> "Enk teriyiji." [I don't know.]`;
 const TULU_TALK = (text) => /[\u0C80-\u0CFF]|tulu/i.test(text) || !/\b(?:the|is|are|was|it|you|your|to|my|for|of|this|that|we|have|do|does|did|what|where|how|why|when|who|hi|hello|yes|no|ok|okay|can|i'm|am|i|thanks|please)\b/i.test(text);
 
 /** Used until seed.sql has put the same words on the shared list, where the owner can correct them. */
 const EVERYDAY = `Everyday Tulu: Namaskara (hello), Maaraya (buddy; use rarely), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how), Doora povondullar? (where are you going?), Yan beach g povondulle, barpara? (I am going to the beach, would you like to join?), povondulle (I am going), povondullar (you are going), barpara? (will you come?).
 Local sayings, only when the moment truly matches: "Dada avaste marre!" (what a mess, man), "Bale chaa parka" (come, let's drink tea), "Podyodchi, yaan ulle" (don't worry, I'm here), "Ayyo Deva!" (oh God), "Enchina offer marre!" (what an offer, man).`;
 
+/** A long prompt uses up the free daily allowance sooner: plain English chat gets only a few of the basics. */
+const ENGLISH_BASICS = 12;
+
 export function buildMessages({ who, text, history, taught = [], shared = [], basics = [], words = [] }, facts, now) {
   const time = new Date(now).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short' });
-  const list = (pairs) => pairs.map(([tulu, meaning]) => `- "${tulu}" means "${meaning}"`).join('\n');
-  const everyday = basics.length ? `Everyday Tulu, checked by local people. Use greetings and sayings only when the moment truly matches:\n${list(basics)}` : EVERYDAY;
+  const list = (pairs) => pairs.map(([tulu, meaning]) => `- ${tulu} = ${meaning}`).join('\n');
+  const everyday = basics.length ? `Everyday Tulu, checked by local people. Use greetings and sayings only when the moment truly matches:\n${list(TULU_TALK(text) ? basics : relevant(basics, text).slice(0, ENGLISH_BASICS))}` : EVERYDAY;
   const grammar = TULU_TALK(text) ? `${GRAMMAR}${words.length ? `\nWords for this chat:\n${list(words)}` : ''}\nIf the Tulu below or above from local people differs, theirs is right.` : '';
   const agreed = shared.length ? `\nMore Tulu from local people, checked. Trust it, and use a sentence from it when it fits. If a sentence is listed with several meanings, take the one that fits:\n${list(shared)}` : '';
   const lessons = taught.length ? `
@@ -173,8 +177,8 @@ export default {
     }
     const now = Date.now();
     if (pathname === '/words' && request.method === 'GET') {
-      const { phrases, edits } = await sharedWords(env, now);
-      return answer(200, { phrases, edits });
+      const { phrases, edits, spelling } = await sharedWords(env, now);
+      return answer(200, { phrases, edits, spelling });
     }
     if (request.method !== 'POST') return answer(405, { error: 'use POST' });
     if (env.LIMIT && !owner && pathname !== '/share') {
@@ -192,7 +196,7 @@ export default {
     }
     if (owner) return review(body, request, env, now, answer);
     if (pathname === '/share') return share(body, request, env, now, answer);
-    const { added, basics, blocked } = await sharedWords(env, now);
+    const { added, basics, words, blocked } = await sharedWords(env, now);
     const chat = {
       who: clean(body?.who, 30).replace(/[^\p{L}\p{N} ]/gu, '') || 'Neighbour',
       text: clean(body?.text, MAX_TEXT),
@@ -205,7 +209,7 @@ export default {
     if (!chat.text) return answer(400, { error: 'say something' });
     if (hasBadWord(chat.text, blocked)) return answer(200, { reply: 'Ayyo, not that word! Let us keep it clean. Tell me something nice.', blocked: true });
     chat.basics = basics;
-    chat.words = matching(WORDS.map(([tulu, , meaning]) => [tulu, meaning]), `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
+    chat.words = matching(words.map(([tulu, , meaning]) => [tulu, meaning]), `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
     chat.shared = relevant(added, `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
 
     const messages = buildMessages(chat, await liveFacts(now), now);

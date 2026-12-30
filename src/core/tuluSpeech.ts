@@ -17,7 +17,8 @@ enchanne neruperu ponnu preethi illa deva oriyardori asal kaali gante bottunda n
 doora povondullar yan povondulle barpara
 aata kertina eeyena baipad padunda pergudela tinpe banji dinjinda ale yanane tudu teltine`.split(/\s+/));
 // ...and the word list, except what is also an English word
-for (const [tulu] of WORDS) if (!/^(?:too|ain|el|tare|pope|pole|elle|sari|ee|eth|dosti|patt)$/.test(tulu)) TULU.add(tulu);
+const recognise = (tulu: string): void => { if (!/^(?:too|ain|el|tare|pope|pole|elle|sari|ee|eth|dosti|patt)$/.test(tulu)) TULU.add(tulu); };
+for (const [tulu] of WORDS) recognise(tulu);
 
 export interface Part { tulu: boolean; text: string }
 
@@ -107,8 +108,16 @@ export function transliterate(word: string): string {
 const loose = (word: string): string => word.toLowerCase().replace(/([td])h/g, '$1').replace(/^y(?=e)/, '').replace(/aa+/g, 'a').replace(/ee+|ii+/g, 'i').replace(/oo+|uu+/g, 'u');
 const SPELLED = new Map([...WORDS.map(([tulu, kannada]) => [loose(tulu), kannada] as const), ...WORDS.map(([tulu, kannada]) => [tulu, kannada] as const)]);
 
-/** A Tulu phrase in Kannada letters: the game's own spelling, then the word list's, converted letters otherwise. */
-export const toKannada = (tulu: string): string => tulu.replace(/[A-Za-z]+/g, (w) => scriptWord(w) ?? SPELLED.get(w.toLowerCase()) ?? SPELLED.get(loose(w)) ?? transliterate(w));
+let owners = new Map<string, string>();
+/** The owner's Kannada letters for a word, from the chat backend, as [tulu, kannada]. They come before the game's own. */
+export function setSpelling(list: unknown): void {
+  const good = Array.isArray(list) ? list.filter((s): s is [string, string] => Array.isArray(s) && s.length === 2 && s.every((t) => typeof t === 'string' && t !== '')) : [];
+  owners = new Map(good.map(([tulu, kannada]) => [tulu.toLowerCase(), kannada]));
+  for (const tulu of owners.keys()) if (!ENGLISH.test(tulu)) recognise(tulu);
+}
+
+/** A Tulu phrase in Kannada letters: the owner's spelling, then the game's own spelling, then the word list's, converted letters otherwise. */
+export const toKannada = (tulu: string): string => tulu.replace(/[A-Za-z]+/g, (w) => owners.get(w.toLowerCase()) ?? scriptWord(w) ?? SPELLED.get(w.toLowerCase()) ?? SPELLED.get(loose(w)) ?? transliterate(w));
 
 /** Kannada letters to Devanagari, for a Hindi voice: the two scripts line up letter for letter. */
 export const toDevanagari = (kannada: string): string =>

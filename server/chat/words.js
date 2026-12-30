@@ -1,5 +1,6 @@
 // The shared vocabulary: players suggest, the owner approves on /review, and every character uses what was approved.
 import { hasBadWord } from '../../src/core/badWords.ts';
+import { WORDS } from '../../src/core/tuluWords.ts';
 
 const MAX_WAITING = 200, MAX_APPROVED = 500, MIN_KEY = 12;
 const PER_MESSAGE = 25; // approved sentences sent to the AI with one message
@@ -16,25 +17,31 @@ const bare = (text) => text.toLowerCase().replace(/[\s.!?]+$/, '');
 const keyOf = ([tulu, meaning]) => `${bare(tulu)}|${bare(meaning)}`;
 const SAME_TULU = "substr(bare, 1, instr(bare, '|') - 1) = ?";
 
-const EMPTY = { phrases: [], basics: [], added: [], edits: [], blocked: [] };
+const EMPTY = { phrases: [], basics: [], added: [], edits: [], words: WORDS, spelling: [], blocked: [] };
+const SPELLED = new Map(WORDS.map(([tulu, kannada]) => [tulu, kannada]));
+const MAX_WORDS = 1000;
 let cache = { ...EMPTY, at: -Infinity };
 
 /**
  * Approved sentences and the owner's blocked words; empty while the list is not set up or not reachable. `basics` is the
- * game's own Tulu as it stands now, `added` the rest, and `edits` the corrected basics as [original, tulu, meaning].
+ * game's own Tulu as it stands now, `added` the rest, and `edits` the corrected basics as [original, tulu, meaning]. `words` is the
+ * word list, and `spelling` the Kannada letters in it that differ from the game's own.
  */
 export async function sharedWords(env, now) {
   if (!env.DB) return EMPTY;
   if (now - cache.at < FRESH) return cache;
   try {
-    const [phrases, blocked] = await Promise.all([
+    const [phrases, blocked, saved] = await Promise.all([
       env.DB.prepare('SELECT tulu, meaning, builtin FROM phrases WHERE approved = 1 ORDER BY id DESC').all(),
       env.DB.prepare('SELECT word FROM blocked').all(),
+      env.DB.prepare('SELECT tulu, kannada, meaning FROM words ORDER BY id').all(),
     ]);
     const all = phrases.results, pairs = (list) => list.map((p) => [p.tulu, p.meaning]);
     cache = {
       phrases: pairs(all), basics: pairs(all.filter((p) => p.builtin)), added: pairs(all.filter((p) => !p.builtin)),
       edits: all.filter((p) => p.builtin && p.builtin !== `${p.tulu}|${p.meaning}`).map((p) => [p.builtin.split('|')[0], p.tulu, p.meaning]),
+      words: saved.results.length ? saved.results.map((w) => [w.tulu, w.kannada, w.meaning]) : WORDS,
+      spelling: saved.results.filter((w) => w.kannada && SPELLED.get(w.tulu) !== w.kannada).map((w) => [w.tulu, w.kannada]),
       blocked: blocked.results.map((b) => b.word), at: now,
     };
   } catch (error) {
@@ -115,16 +122,32 @@ export async function review(body, request, env, now, answer) {
     else await run('INSERT INTO phrases (tulu, meaning, bare, approved, at) VALUES (?, ?, ?, 1, ?)', ...pair, keyOf(pair), now);
   } else if (body?.do === 'delete') {
     await run('DELETE FROM phrases WHERE id = ?', id || 0);
+  } else if (body?.do === 'word') { // correct a word, or add one
+    const [tulu, meaning] = pairOf(body.tulu, body.meaning) ?? [''], kannada = clean(body.kannada, 60);
+    if (!/^[a-z']{1,40}$/i.test(tulu)) return answer(400, { error: 'needs one Tulu word in English letters, and its meaning' });
+    if (kannada && !/^[\u0C80-\u0CFF\u200c\u200d]+$/.test(kannada)) return answer(400, { error: 'the Kannada box takes Kannada letters only, or leave it empty' });
+    if (hasBadWord(`${tulu} ${meaning}`, (await sharedWords(env, now)).blocked)) return answer(422, { error: 'that has a blocked word' });
+    const { n, twin } = await env.DB.prepare('SELECT COUNT(*) AS n, MAX(tulu = ? AND id <> ?) AS twin FROM words').bind(tulu.toLowerCase(), id || 0).first();
+    if (twin) return answer(409, { error: `${tulu} is on the word list already: put both meanings in one` });
+    if (!id && n >= MAX_WORDS) return answer(507, { error: `the word list is full (${MAX_WORDS})` });
+    if (id) await run('UPDATE words SET tulu = ?, kannada = ?, meaning = ? WHERE id = ?', tulu.toLowerCase(), kannada, meaning, id);
+    else await run('INSERT INTO words (tulu, kannada, meaning) VALUES (?, ?, ?)', tulu.toLowerCase(), kannada, meaning);
+  } else if (body?.do === 'deleteWord') {
+    await run('DELETE FROM words WHERE id = ?', id || 0);
   } else if (body?.do === 'block' || body?.do === 'unblock') {
     const word = clean(body.word, 40).toLowerCase();
     if (!word) return answer(400, { error: 'type a word' });
     await run(body.do === 'block' ? 'INSERT OR IGNORE INTO blocked (word) VALUES (?)' : 'DELETE FROM blocked WHERE word = ?', word);
   } else if (body?.do !== 'list') return answer(400, { error: 'unknown action' });
 
+  if (!(await env.DB.prepare('SELECT id FROM words LIMIT 1').first())) {
+    await run("INSERT INTO words (tulu, kannada, meaning) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?)", JSON.stringify(WORDS));
+  }
   cache = { ...cache, at: -Infinity }; // other Cloudflare machines follow within a minute
   const all = (await env.DB.prepare('SELECT id, tulu, meaning, approved, builtin FROM phrases ORDER BY builtin IS NOT NULL, id DESC').all()).results;
   const { blocked } = await sharedWords(env, now);
-  return answer(200, { waiting: all.filter((p) => !p.approved), approved: all.filter((p) => p.approved), blocked });
+  const words = (await env.DB.prepare('SELECT id, tulu, kannada, meaning FROM words ORDER BY tulu').all()).results;
+  return answer(200, { waiting: all.filter((p) => !p.approved), approved: all.filter((p) => p.approved), words, blocked });
 }
 
 /** GET /review: the owner's page. It holds nothing until the password is accepted. */
@@ -140,12 +163,14 @@ const PAGE = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shared Tulu</title>
 <style nonce="NONCE">
   body { margin: 0 auto; padding: 20px 16px 60px; max-width: 760px; background: #101a20; color: #f3efe6; font: 16px/1.45 system-ui, sans-serif; }
+  summary { min-height: 44px; display: flex; align-items: center; margin-top: 20px; font-size: 18px; font-weight: 700; cursor: pointer; color: #ffd27d; }
+  #words li input, #addWord input { flex-basis: 120px; }
   h1 { color: #ffd27d; font-size: 24px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 28px 0 8px; }
   p { color: #c3d0d4; margin: 4px 0 12px; } [hidden] { display: none !important; }
   form, li { display: flex; flex-wrap: wrap; gap: 8px; } ul { list-style: none; margin: 0; padding: 0; }
   li p { flex-basis: 100%; margin: 0; color: #ffd27d; font-size: 14px; }
   li { padding: 10px 0; border-top: 1px solid #2c3f48; }
-  #find { width: 100%; margin-bottom: 10px; }
+  #find, #findWord { width: 100%; margin-bottom: 10px; }
   input { flex: 1 1 200px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47606a; border-radius: 10px; background: #0f191e; color: inherit; font: inherit; }
   button { min-height: 44px; padding: 0 16px; border: 1px solid #47606a; border-radius: 10px; background: #1d3c45; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
   button.go { background: #f1cb83; border-color: #f1cb83; color: #1c292b; }
@@ -160,6 +185,11 @@ const PAGE = `<!DOCTYPE html>
   <h2>Share a sentence with everyone</h2>
   <form id="add"><input id="tulu" maxlength="120" placeholder="Tulu" aria-label="Tulu" required><input id="meaning" maxlength="160" placeholder="Meaning" aria-label="Meaning" required><button class="go">Share</button></form>
   <h2 id="count"></h2><p>New ones are at the top: correct the text if needed, then approve it. Approved ones can be deleted at any time. Just leave the ones you do not want: players never see them. The game's own Tulu is at the end.</p><input id="find" type="search" aria-label="Find a sentence" placeholder="Find a sentence"><ul id="sentences"></ul>
+  <details><summary id="wordCount"></summary>
+    <p>The AI looks these up in Tulu chats, and the Kannada letters are how the voice says the word. No Kannada letters: the voice works it out from the English ones.</p>
+    <form id="addWord"><input id="wTulu" maxlength="40" placeholder="Tulu word" aria-label="Tulu word" autocapitalize="none" required><input id="wKannada" maxlength="60" placeholder="ಕನ್ನಡ" aria-label="In Kannada letters"><input id="wMeaning" maxlength="160" placeholder="Meaning" aria-label="Meaning of the word" required><button class="go">Add</button></form>
+    <p></p><input id="findWord" type="search" aria-label="Find a word" placeholder="Find a word"><ul id="words"></ul>
+  </details>
   <h2>Blocked words</h2><p>Common bad words are always blocked. Add others here, such as local ones. Tap a word to unblock it.</p>
   <form id="block"><input id="word" maxlength="40" aria-label="Word to block" placeholder="Word to block" required><button>Block</button></form><ul id="blocked"></ul>
   <h2>Done?</h2><p>You stay signed in on this tab until you close it.</p><button id="out" type="button">Sign out</button>
@@ -183,8 +213,12 @@ const PAGE = `<!DOCTYPE html>
     for (const p of all) p.others = all.filter((o) => o !== p && bare(o) === bare(p)).map((o) => '"' + o.meaning + '"' + (o.approved ? '' : ' (waiting)'));
     $('sentences').replaceChildren(...data.waiting.map((p) => row(p, 'Approve')), ...data.approved.map((p) => row(p, 'Save')));
     $('blocked').replaceChildren(...data.blocked.map((word) => { const li = document.createElement('li'); li.append(button(word + ' ×', () => send({ do: 'unblock', word }, 'Unblocked.'))); return li; }));
-    find();
-    if (![...$('sentences').children].some((li) => !li.hidden)) { $('find').value = ''; find(); } // a corrected sentence may no longer match
+    $('wordCount').textContent = 'Words (' + data.words.length + ')';
+    $('words').replaceChildren(...data.words.map(wordRow));
+    for (const [box, list] of FINDS) {
+      find(box, list);
+      if (![...$(list).children].some((li) => !li.hidden)) { $(box).value = ''; find(box, list); } // a corrected one may no longer match
+    }
     $('status').textContent = done;
     return true;
   }
@@ -201,11 +235,19 @@ const PAGE = `<!DOCTYPE html>
     if (p.others.length) li.append(note);
     return li;
   }
-  const find = () => { const text = $('find').value.trim().toLowerCase(); for (const li of $('sentences').children) li.hidden = ![...li.querySelectorAll('input')].some((i) => i.value.toLowerCase().includes(text)); };
-  $('find').oninput = find;
+  function wordRow(w) {
+    const li = document.createElement('li'), tulu = field(w.tulu, 'Tulu word', 40), kannada = field(w.kannada, 'In Kannada letters', 60), meaning = field(w.meaning, 'Meaning', 160);
+    li.append(tulu, kannada, meaning, button('Save', () => send({ do: 'word', id: w.id, tulu: tulu.value, kannada: kannada.value, meaning: meaning.value }, 'Saved.')),
+      button('Delete', () => { if (confirm('Remove "' + w.tulu + '" from the words?')) send({ do: 'deleteWord', id: w.id }, 'Deleted.'); }));
+    return li;
+  }
+  const find = (box, list) => { const text = $(box).value.trim().toLowerCase(); for (const li of $(list).children) li.hidden = ![...li.querySelectorAll('input')].some((i) => i.value.toLowerCase().includes(text)); };
+  const FINDS = [['find', 'sentences'], ['findWord', 'words']];
+  for (const [box, list] of FINDS) $(box).oninput = () => find(box, list);
   $('out').onclick = () => { sessionStorage.removeItem('key'); location.reload(); };
   if (key) send({ do: 'list' }, '');
   $('login').onsubmit = (e) => { e.preventDefault(); key = $('key').value; send({ do: 'list' }, ''); };
   $('add').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'save', tulu: $('tulu').value, meaning: $('meaning').value }, 'Shared. Everyone gets it within a minute.')) e.target.reset(); };
+  $('addWord').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'word', tulu: $('wTulu').value, kannada: $('wKannada').value, meaning: $('wMeaning').value }, 'Added.')) e.target.reset(); };
   $('block').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'block', word: $('word').value }, 'Blocked.')) e.target.reset(); };
 </script></body></html>`;

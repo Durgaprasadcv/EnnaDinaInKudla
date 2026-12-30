@@ -24,7 +24,7 @@ each message; teaching it again corrects it, `forget: Barpundu` removes it and `
 `/review`, and any new words to the list in `src/core/tuluSpeech.ts`.
 When Tulu is spoken or asked about, the AI also gets a short grammar guide (`GRAMMAR` in `worker.js`) and the words that fit
 from `src/core/tuluWords.ts`, which the voice uses too. Both build on the MIT-licensed
-https://github.com/Jayantha1028/Tulu-translator. What the owner approved comes first.
+https://github.com/Jayantha1028/Tulu-translator. What the owner approved comes first. The owner corrects the words and their Kannada letters on `/review`.
 
 ## Shared vocabulary
 

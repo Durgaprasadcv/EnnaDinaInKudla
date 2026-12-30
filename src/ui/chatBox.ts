@@ -1,7 +1,7 @@
 import type { Voice } from '../core/audio';
 import { MAX_MEANING, corrected, loadTaught, parseTaught, saveTaught, setEdits, setShared, teach } from '../core/taught';
 import { GOODBYE, type Line, type Reply } from '../world/talk';
-import { ENGLISH } from '../core/tuluSpeech';
+import { ENGLISH, setSpelling } from '../core/tuluSpeech';
 import './chatBox.css';
 
 const CHOICES = 3; // shown at once, besides goodbye
@@ -260,8 +260,9 @@ export class ChatBox {
     try {
       const res = await fetch(new URL('/words', this.url), { signal: AbortSignal.timeout(15_000) });
       if (!res.ok) return;
-      const { phrases, edits } = (await res.json()) as { phrases?: unknown; edits?: unknown };
+      const { phrases, edits, spelling } = (await res.json()) as { phrases?: unknown; edits?: unknown; spelling?: unknown };
       setEdits(edits);
+      setSpelling(spelling);
       setShared(parseTaught(JSON.stringify(phrases ?? []), 500), this.taught);
     } catch { /* chat works without them */ }
   }
