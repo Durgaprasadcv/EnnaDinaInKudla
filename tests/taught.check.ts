@@ -1,6 +1,6 @@
 // Run: npm run check:taught   Teaching the characters sentences from the chat box.
 import assert from 'node:assert/strict';
-import { MAX_TAUGHT, parseTaught, teach, type Taught } from '../src/core/taught';
+import { MAX_TAUGHT, corrected, parseTaught, setEdits, teach, type Taught } from '../src/core/taught';
 import { setTaughtPhrases, speechParts } from '../src/core/tuluSpeech';
 
 // Ordinary chat is left alone
@@ -13,8 +13,6 @@ assert.deepEqual(teach('teach Yaan popundu = I am going', [])!.taught, one.taugh
 assert.deepEqual(teach('teach: yaan popundu! = I will go', one.taught)!.taught, [['yaan popundu!', 'I will go']]); // corrected, not doubled
 assert.match(teach('teach:', one.taught)!.reply, /Yaan popundu \[I am going\]/);
 for (const text of ['teach: popundu', 'teach: = going', 'teach: popundu =', `teach: ${'x'.repeat(121)} = long`]) assert.deepEqual(teach(text, one.taught)!.taught, one.taught, text);
-assert.deepEqual(teach('forget yaan popundu', one.taught)!.taught, []);
-assert.deepEqual(teach('forget: something else', one.taught)!.taught, one.taught);
 
 // A sentence with its [meaning] is learned and still answered, whichever side the English is on
 const going: Taught = [['doora povondullar', 'where are you going']];
@@ -33,7 +31,7 @@ assert.deepEqual(teach('teach: Andu! [Yes!] Barpe. [I will come.]', [])!.taught,
 assert.deepEqual(teach('teach: Andu []', [])!.taught, []);
 
 const full: Taught = Array.from({ length: MAX_TAUGHT }, (_, i) => [`word${i}`, 'x']);
-assert.equal(teach('teach: another = one', full)!.taught.length, MAX_TAUGHT);
+assert.deepEqual(teach('teach: another = one', full)!.taught, [...full.slice(1), ['another', 'one']]); // the oldest makes room
 assert.deepEqual(teach('teach: word3 = new', full)!.taught.at(-1), ['word3', 'new']); // correcting still works when full
 
 assert.deepEqual(parseTaught('{broken'), []);
@@ -44,4 +42,10 @@ assert.deepEqual(parseTaught('[["a","b"],["a"],[1,2],["","x"],null]'), [['a', 'b
 assert.deepEqual(speechParts('Zumbe kelta!').map((p) => p.tulu), [false]);
 setTaughtPhrases(['zumbe kelta']);
 assert.deepEqual(speechParts('Zumbe kelta! The bus is late.').map((p) => p.tulu), [true, false]);
+// The owner's corrections replace the game's own line, whatever its end mark; damaged ones are skipped
+setEdits([['Kuda bale!', 'Kudora bale!', 'Come once more!'], ['Yaan', 'x'], null]);
+assert.deepEqual(corrected(['Kuda bale.', 'Come again.']), ['Kudora bale!', 'Come once more!']);
+assert.deepEqual(corrected(['Yaan', 'I']), ['Yaan', 'I']);
+setEdits(undefined);
+assert.deepEqual(corrected(['Kuda bale.', 'Come again.']), ['Kuda bale.', 'Come again.']);
 console.log('taught check ok');

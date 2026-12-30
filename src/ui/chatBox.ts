@@ -1,5 +1,5 @@
 import type { Voice } from '../core/audio';
-import { loadTaught, parseTaught, saveTaught, setShared, teach } from '../core/taught';
+import { corrected, loadTaught, parseTaught, saveTaught, setEdits, setShared, teach } from '../core/taught';
 import { GOODBYE, type Line, type Reply } from '../world/talk';
 import { ENGLISH } from '../core/tuluSpeech';
 import './chatBox.css';
@@ -12,7 +12,6 @@ const SHARE_PROBLEMS: Record<string, string> = {
   422: 'This one cannot be shared: no bad words, links or phone numbers.',
   429: 'That is a lot at once. Wait a minute, then tap again.',
   503: 'Sharing is not ready yet.',
-  507: 'Too many are waiting for approval. Try another day.',
 };
 
 const voiceOf = (name: string): Voice => (/ajja/i.test(name) ? 'old man' : /akka/i.test(name) ? 'woman' : 'man');
@@ -100,6 +99,7 @@ export class ChatBox {
 
   open(who: string, opening: Line, replies: Reply[]): void {
     if (this.isOpen) return;
+    opening = corrected(opening);
     this.who = who;
     this.replies = replies;
     this.fixing = null;
@@ -141,8 +141,9 @@ export class ChatBox {
       const button = document.createElement('button');
       button.type = 'button';
       const meaning = document.createElement('small');
-      meaning.textContent = reply.you[1];
-      button.append(reply.you[0], meaning);
+      const [tulu, english] = corrected(reply.you);
+      meaning.textContent = english;
+      button.append(tulu, meaning);
       button.addEventListener('click', () => this.pick(reply));
       return button;
     }));
@@ -151,12 +152,13 @@ export class ChatBox {
 
   private pick(reply: Reply): void {
     this.replies = this.replies.filter((r) => r !== reply);
-    this.line('You', reply.you);
-    this.said.push({ me: `${reply.you[0]} [${reply.you[1]}]`, them: `${reply.them[0]} [${reply.them[1]}]` });
+    const you = corrected(reply.you), them = corrected(reply.them);
+    this.line('You', you);
+    this.said.push({ me: `${you[0]} [${you[1]}]`, them: `${them[0]} [${them[1]}]` });
     this.choicesEl.replaceChildren();
     this.panel.focus({ preventScroll: true }); // keeps the keys here, not walking the player away
     this.timer = window.setTimeout(() => {
-      this.line(this.who, reply.them);
+      this.line(this.who, them);
       this.picked(reply);
       if (reply === GOODBYE) this.timer = window.setTimeout(() => this.close(), 1600);
       else this.offer();
@@ -216,12 +218,13 @@ export class ChatBox {
     line.appendChild(button);
   }
 
-  /** The approved sentences, so the voice says them as Tulu. The backend gives them to the AI itself. */
+  /** The approved sentences, so the voice says them as Tulu, and the owner's corrections to the game's own lines. The backend gives them to the AI itself. */
   private async loadShared(): Promise<void> {
     try {
       const res = await fetch(new URL('/words', this.url), { signal: AbortSignal.timeout(15_000) });
       if (!res.ok) return;
-      const { phrases } = (await res.json()) as { phrases?: unknown };
+      const { phrases, edits } = (await res.json()) as { phrases?: unknown; edits?: unknown };
+      setEdits(edits);
       setShared(parseTaught(JSON.stringify(phrases ?? []), 500), this.taught);
     } catch { /* chat works without them */ }
   }

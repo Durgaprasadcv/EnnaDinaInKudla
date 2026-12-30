@@ -92,10 +92,34 @@ assert.equal((await own({ do: 'delete', id: item.id })).approved.length, 1);
 
 // A full waiting list, and a long shared list: only the sentences that fit go to the AI
 for (let i = 0; i < 200; i++) sql.prepare('INSERT INTO phrases (tulu, meaning, bare, at) VALUES (?, ?, ?, 0)').run(`w${i}`, 'x', `w${i}`);
-assert.equal((await call('/share', { tulu: 'one more', meaning: 'x' })).status, 507);
+assert.equal((await call('/share', { tulu: 'one more', meaning: 'x' })).status, 200); // the oldest waiting one makes room
+assert.equal((await call('/share', { tulu: 'one more', meaning: 'x' })).known, true);
+assert.deepEqual({ ...sql.prepare('SELECT COUNT(*) AS n, SUM(bare = ?) AS oldest FROM phrases WHERE approved = 0').get('w0') }, { n: 200, oldest: 0 });
 const many = Array.from({ length: 300 }, (_, i) => [`padha${i}`, 'filler']);
 const picked = relevant([...many, ['meen undu', 'there is fish']], 'Is there any fish?');
 assert.deepEqual([picked.length, picked[0]], [25, ['meen undu', 'there is fish']]);
+
+// The game's own Tulu: on the list, always given to the AI, and a correction reaches the AI and the game
+await call('/', { text: 'hi' });
+assert.match(seen.at(-1).messages[0].content, /Everyday Tulu: Namaskara/); // before it is on the list
+const seed = fs.readFileSync('server/chat/seed.sql', 'utf8');
+sql.exec(seed);
+const size = () => sql.prepare('SELECT COUNT(*) AS n FROM phrases WHERE builtin IS NOT NULL').get().n;
+const count = size();
+assert.equal(count, seed.match(/^ {2}\('/gm).length); // none twice
+sql.exec(seed);
+assert.equal(size(), count);
+lists = await own({ do: 'list' });
+for (const p of lists.approved) assert.ok(!hasBadWord(`${p.tulu} ${p.meaning}`), p.tulu);
+assert.ok(!lists.approved[0].builtin);
+assert.deepEqual((await call('/words')).edits, []);
+const kuda = lists.approved.find((p) => p.tulu === 'Kuda bale!');
+await own({ do: 'save', id: kuda.id, tulu: 'Kudora bale!', meaning: 'Come once more!' });
+assert.deepEqual((await call('/words')).edits, [['Kuda bale!', 'Kudora bale!', 'Come once more!']]);
+await call('/', { text: 'hi' });
+const told = seen.at(-1).messages[0].content;
+assert.match(told, /"Kudora bale!" means "Come once more!"/);
+assert.doesNotMatch(told, /Everyday Tulu: Namaskara|Kuda bale/);
 
 // A database that is down leaves the chat working
 const log = console.log; console.log = () => {};

@@ -2,6 +2,9 @@
 import { GOODBYE, GREETINGS, repliesTo, scriptWord, type Line, type Reply } from '../src/world/talk';
 import { buildPeople } from '../src/world/people';
 import * as THREE from 'three';
+import fs from 'node:fs';
+
+const listed = new Set([...fs.readFileSync('server/chat/seed.sql', 'utf8').matchAll(/^ {2}\('((?:[^']|'')+)', '/gm)].map((m) => m[1].replace(/[\s.!?]+$/, '')));
 
 const said: Array<[Line, Reply[]]> = GREETINGS.map((line) => [line, repliesTo(line)]);
 const people = buildPeople(new THREE.Group(), []);
@@ -18,6 +21,7 @@ for (const [line, replies] of said) {
   if (replies.length < 3) throw new Error(`${line[0]}: only ${replies.length} replies`);
   if (new Set(replies.map((r) => r.you[0])).size !== replies.length) throw new Error(`${line[0]}: the same reply twice`);
   for (const [tulu, english] of [line, ...[...replies, GOODBYE].flatMap((r) => [r.you, r.them])]) {
+    if (!listed.has(tulu.replace(/[\s.!?]+$/, ''))) throw new Error(`Not in server/chat/seed.sql, so the owner cannot correct it: ${tulu}`);
     for (const word of tulu.match(/[a-z]+/gi) ?? []) if (!scriptWord(word)) throw new Error(`No Kannada letters for: ${word}`);
     if (!/[.!?]$/.test(english)) throw new Error(`Unfinished English: ${english}`);
   }

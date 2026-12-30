@@ -13,18 +13,27 @@ export const pairOf = (tulu, meaning) => {
 };
 const bare = (tulu) => tulu.toLowerCase().replace(/[\s.!?]+$/, '');
 
-let cache = { phrases: [], blocked: [], at: -Infinity };
+const EMPTY = { phrases: [], basics: [], added: [], edits: [], blocked: [] };
+let cache = { ...EMPTY, at: -Infinity };
 
-/** Approved sentences and the owner's blocked words; empty while the list is not set up or not reachable. */
+/**
+ * Approved sentences and the owner's blocked words; empty while the list is not set up or not reachable. `basics` is the
+ * game's own Tulu as it stands now, `added` the rest, and `edits` the corrected basics as [original, tulu, meaning].
+ */
 export async function sharedWords(env, now) {
-  if (!env.DB) return { phrases: [], blocked: [] };
+  if (!env.DB) return EMPTY;
   if (now - cache.at < FRESH) return cache;
   try {
     const [phrases, blocked] = await Promise.all([
-      env.DB.prepare('SELECT tulu, meaning FROM phrases WHERE approved = 1 ORDER BY id DESC').all(),
+      env.DB.prepare('SELECT tulu, meaning, builtin FROM phrases WHERE approved = 1 ORDER BY id DESC').all(),
       env.DB.prepare('SELECT word FROM blocked').all(),
     ]);
-    cache = { phrases: phrases.results.map((p) => [p.tulu, p.meaning]), blocked: blocked.results.map((b) => b.word), at: now };
+    const all = phrases.results, pairs = (list) => list.map((p) => [p.tulu, p.meaning]);
+    cache = {
+      phrases: pairs(all), basics: pairs(all.filter((p) => p.builtin)), added: pairs(all.filter((p) => !p.builtin)),
+      edits: all.filter((p) => p.builtin && p.builtin !== `${p.tulu}|${p.meaning}`).map((p) => [p.builtin.split('|')[0], p.tulu, p.meaning]),
+      blocked: blocked.results.map((b) => b.word), at: now,
+    };
   } catch (error) {
     console.log(`shared words: ${error.message}`);
     cache = { ...cache, at: now }; // keep the last good list, and do not ask again for a minute
@@ -53,8 +62,8 @@ export async function share(body, request, env, now, answer) {
   if (hasBadWord(text, (await sharedWords(env, now)).blocked)) return answer(422, { error: 'bad word' });
   if (/https?:|www\.|@|(?:\d[\s-]*){6,}/i.test(text)) return answer(422, { error: 'no links or numbers' });
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM phrases WHERE approved = 0').first();
-  if (n >= MAX_WAITING) return answer(507, { error: 'full' });
   const { meta } = await env.DB.prepare('INSERT OR IGNORE INTO phrases (tulu, meaning, bare, at) VALUES (?, ?, ?, ?)').bind(...pair, bare(pair[0]), now).run();
+  if (meta.changes && n >= MAX_WAITING) await env.DB.prepare('DELETE FROM phrases WHERE id = (SELECT MIN(id) FROM phrases WHERE approved = 0)').run(); // the oldest makes room
   return answer(200, { known: meta.changes === 0 });
 }
 
@@ -98,7 +107,7 @@ export async function review(body, request, env, now, answer) {
   } else if (body?.do !== 'list') return answer(400, { error: 'unknown action' });
 
   cache = { ...cache, at: -Infinity }; // other Cloudflare machines follow within a minute
-  const all = (await env.DB.prepare('SELECT id, tulu, meaning, approved FROM phrases ORDER BY id DESC').all()).results;
+  const all = (await env.DB.prepare('SELECT id, tulu, meaning, approved, builtin FROM phrases ORDER BY builtin IS NOT NULL, id DESC').all()).results;
   const { blocked } = await sharedWords(env, now);
   return answer(200, { waiting: all.filter((p) => !p.approved), approved: all.filter((p) => p.approved), blocked });
 }
@@ -120,6 +129,7 @@ const PAGE = `<!DOCTYPE html>
   p { color: #c3d0d4; margin: 4px 0 12px; } [hidden] { display: none !important; }
   form, li { display: flex; flex-wrap: wrap; gap: 8px; } ul { list-style: none; margin: 0; padding: 0; }
   li { padding: 10px 0; border-top: 1px solid #2c3f48; }
+  #find { width: 100%; margin-bottom: 10px; }
   input { flex: 1 1 200px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47606a; border-radius: 10px; background: #0f191e; color: inherit; font: inherit; }
   button { min-height: 44px; padding: 0 16px; border: 1px solid #47606a; border-radius: 10px; background: #1d3c45; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
   button.go { background: #f1cb83; border-color: #f1cb83; color: #1c292b; }
@@ -131,10 +141,9 @@ const PAGE = `<!DOCTYPE html>
 <p id="status" role="status"></p>
 <form id="login"><input id="key" type="password" autocomplete="current-password" aria-label="Password" placeholder="Password" required><button class="go">Open</button></form>
 <main id="lists" hidden>
-  <h2>Add a sentence for everyone</h2>
-  <form id="add"><input id="tulu" maxlength="120" placeholder="Tulu" aria-label="Tulu" required><input id="meaning" maxlength="160" placeholder="Meaning" aria-label="Meaning" required><button class="go">Add</button></form>
-  <h2 id="waiting-title"></h2><p>Correct the text if needed, then approve it.</p><ul id="waiting"></ul>
-  <h2 id="approved-title"></h2><ul id="approved"></ul>
+  <h2>Share a sentence with everyone</h2>
+  <form id="add"><input id="tulu" maxlength="120" placeholder="Tulu" aria-label="Tulu" required><input id="meaning" maxlength="160" placeholder="Meaning" aria-label="Meaning" required><button class="go">Share</button></form>
+  <h2 id="count"></h2><p>New ones are at the top: correct the text if needed, then approve it. Approved ones can be deleted at any time. Just leave the ones you do not want: players never see them. The game's own Tulu is at the end.</p><input id="find" type="search" aria-label="Find a sentence" placeholder="Find a sentence"><ul id="sentences"></ul>
   <h2>Blocked words</h2><p>Common bad words are always blocked. Add others here, such as local ones. Tap a word to unblock it.</p>
   <form id="block"><input id="word" maxlength="40" aria-label="Word to block" placeholder="Word to block" required><button>Block</button></form><ul id="blocked"></ul>
 </main>
@@ -150,11 +159,11 @@ const PAGE = `<!DOCTYPE html>
       if (!res.ok) throw new Error(data.error);
     } catch (error) { $('status').textContent = 'Not done: ' + error.message; return false; }
     $('login').hidden = true; $('lists').hidden = false;
-    $('waiting-title').textContent = 'Waiting for you (' + data.waiting.length + ')';
-    $('approved-title').textContent = 'Everyone has these (' + data.approved.length + ')';
-    $('waiting').replaceChildren(...data.waiting.map((p) => row(p, 'Approve')));
-    $('approved').replaceChildren(...data.approved.map((p) => row(p, 'Save')));
+    $('count').textContent = 'Sentences: ' + data.waiting.length + ' waiting, ' + data.approved.length + ' approved';
+    $('sentences').replaceChildren(...data.waiting.map((p) => row(p, 'Approve')), ...data.approved.map((p) => row(p, 'Save')));
     $('blocked').replaceChildren(...data.blocked.map((word) => { const li = document.createElement('li'); li.append(button(word + ' ×', () => send({ do: 'unblock', word }, 'Unblocked.'))); return li; }));
+    find();
+    if (![...$('sentences').children].some((li) => !li.hidden)) { $('find').value = ''; find(); } // a corrected sentence may no longer match
     $('status').textContent = done;
     return true;
   }
@@ -164,10 +173,13 @@ const PAGE = `<!DOCTYPE html>
     const li = document.createElement('li'), tulu = field(p.tulu, 'Tulu', 120), meaning = field(p.meaning, 'Meaning', 160);
     const save = button(ok, () => send({ do: 'save', id: p.id, tulu: tulu.value, meaning: meaning.value }, ok === 'Save' ? 'Saved.' : 'Approved. Everyone gets it within a minute.'));
     if (ok !== 'Save') save.className = 'go';
-    li.append(tulu, meaning, save, button('Delete', () => { if (ok !== 'Save' || confirm('Remove "' + p.tulu + '" for everyone?')) send({ do: 'delete', id: p.id }, 'Deleted.'); }));
+    li.append(tulu, meaning, save);
+    if (ok === 'Save') li.append(button('Delete', () => { if (confirm('Remove "' + p.tulu + '" for everyone?' + (p.builtin ? ' The AI stops using it, but if a button or a person in the game says it, the original stays there.' : ''))) send({ do: 'delete', id: p.id }, 'Deleted.'); }));
     return li;
   }
+  const find = () => { const text = $('find').value.trim().toLowerCase(); for (const li of $('sentences').children) li.hidden = ![...li.querySelectorAll('input')].some((i) => i.value.toLowerCase().includes(text)); };
+  $('find').oninput = find;
   $('login').onsubmit = (e) => { e.preventDefault(); key = $('key').value; send({ do: 'list' }, ''); };
-  $('add').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'save', tulu: $('tulu').value, meaning: $('meaning').value }, 'Added for everyone.')) e.target.reset(); };
+  $('add').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'save', tulu: $('tulu').value, meaning: $('meaning').value }, 'Shared. Everyone gets it within a minute.')) e.target.reset(); };
   $('block').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'block', word: $('word').value }, 'Blocked.')) e.target.reset(); };
 </script></body></html>`;

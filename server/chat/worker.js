@@ -1,6 +1,6 @@
 // Chat backend for the game's characters: a free Cloudflare Worker. See README.md here.
 // POST { who, text, history: [{ me, them }], taught: [[tulu, meaning]] } -> { reply }
-// GET /words -> { phrases: [[tulu, meaning]] }   POST /share, /review: see words.js
+// GET /words -> { phrases: [[tulu, meaning]], edits: [[original, tulu, meaning]] }   POST /share, /review: see words.js
 import { hasBadWord } from '../../src/core/badWords.ts';
 import { clean, pairOf, relevant, review, reviewPage, share, sharedWords } from './words.js';
 
@@ -8,7 +8,7 @@ import { clean, pairOf, relevant, review, reviewPage, share, sharedWords } from 
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-30.3';
+const VERSION = '2026-12-30.4';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -84,9 +84,14 @@ export const factsFor = (text, facts) => facts.split('\n').reduce((out, line) =>
   return out;
 }, { keep: true, lines: [] }).lines.join('\n');
 
-export function buildMessages({ who, text, history, taught = [], shared = [] }, facts, now) {
+/** Used until seed.sql has put the same words on the shared list, where the owner can correct them. */
+const EVERYDAY = `Everyday Tulu: Namaskara (hello), Maaraya (buddy; use rarely), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how), Doora povondullar? (where are you going?), Yan beach g povondulle, barpara? (I am going to the beach, would you like to join?), povondulle (I am going), povondullar (you are going), barpara? (will you come?).
+Local sayings, only when the moment truly matches: "Dada avaste marre!" (what a mess, man), "Bale chaa parka" (come, let's drink tea), "Podyodchi, yaan ulle" (don't worry, I'm here), "Ayyo Deva!" (oh God), "Enchina offer marre!" (what an offer, man).`;
+
+export function buildMessages({ who, text, history, taught = [], shared = [], basics = [] }, facts, now) {
   const time = new Date(now).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short' });
   const list = (pairs) => pairs.map(([tulu, meaning]) => `- "${tulu}" means "${meaning}"`).join('\n');
+  const everyday = basics.length ? `Everyday Tulu, checked by local people. Use greetings and sayings only when the moment truly matches:\n${list(basics)}` : EVERYDAY;
   const agreed = shared.length ? `\nMore Tulu from local people, checked. Trust it, and use a sentence from it when it fits:\n${list(shared)}` : '';
   const lessons = taught.length ? `
 Tulu the player taught you. It is correct: trust it over your own Tulu. The player may say it without the meaning: understand it and answer. Use a sentence from it when it fits what you are saying, and give this meaning if asked:
@@ -110,8 +115,7 @@ Examples of the style (make your own):
 Language: answer in the language the player writes in.
 - English: simple English. At most one Tulu word or phrase, only if it fits, with its meaning.
 - Tulu, typed in English letters (like "encha ullar") or in Kannada script: reply in simple everyday Tulu in that same script, then the English meaning in brackets. Use only Tulu you are sure of; where unsure, use the English word. Never swap in Kannada, Tamil or Malayalam words and call them Tulu.
-Everyday Tulu: Namaskara (hello), Maaraya (buddy; use rarely), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how), Doora povondullar? (where are you going?), Yan beach g povondulle, barpara? (I am going to the beach, would you like to join?), povondulle (I am going), povondullar (you are going), barpara? (will you come?).
-Local sayings, only when the moment truly matches: "Dada avaste marre!" (what a mess, man), "Bale chaa parka" (come, let's drink tea), "Podyodchi, yaan ulle" (don't worry, I'm here), "Ayyo Deva!" (oh God), "Enchina offer marre!" (what an offer, man).${agreed}${lessons}
+${everyday}${agreed}${lessons}
 
 What the player can do in this game: wake at the desk at home, take the Jimny or scooter keys, and drive from the courtyard. The Kudla drive goes temple, tea shop, beach, then home; the marked route on the small map shows the way. The friend lends a white XEV 9S car. Rickshaws can be waved down. For directions, point to the marked route on the map; never invent streets or turns.
 
@@ -146,7 +150,10 @@ export default {
       return new Response(null, { status: 204, headers: { ...headers, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' } });
     }
     const now = Date.now();
-    if (pathname === '/words' && request.method === 'GET') return answer(200, { phrases: (await sharedWords(env, now)).phrases });
+    if (pathname === '/words' && request.method === 'GET') {
+      const { phrases, edits } = await sharedWords(env, now);
+      return answer(200, { phrases, edits });
+    }
     if (request.method !== 'POST') return answer(405, { error: 'use POST' });
     if (env.LIMIT && !owner && pathname !== '/share') {
       const { success } = await env.LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
@@ -163,7 +170,7 @@ export default {
     }
     if (owner) return review(body, request, env, now, answer);
     if (pathname === '/share') return share(body, request, env, now, answer);
-    const { phrases, blocked } = await sharedWords(env, now);
+    const { added, basics, blocked } = await sharedWords(env, now);
     const chat = {
       who: clean(body?.who, 30).replace(/[^\p{L}\p{N} ]/gu, '') || 'Neighbour',
       text: clean(body?.text, MAX_TEXT),
@@ -175,7 +182,8 @@ export default {
     };
     if (!chat.text) return answer(400, { error: 'say something' });
     if (hasBadWord(chat.text, blocked)) return answer(200, { reply: 'Ayyo, not that word! Let us keep it clean. Tell me something nice.', blocked: true });
-    chat.shared = relevant(phrases, `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
+    chat.basics = basics;
+    chat.shared = relevant(added, `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
 
     const messages = buildMessages(chat, await liveFacts(now), now);
     for (const model of MODELS) {

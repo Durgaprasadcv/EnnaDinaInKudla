@@ -142,7 +142,7 @@ export class Hud {
               <p>When you chat with someone, type a Tulu sentence with its meaning in square brackets:<br><b>Doora povondullar [where are you going]</b></p>
               <p>They answer, and everyone in your game remembers it. Next time, type it without the meaning.</p>
               <p>Did they say it wrong? Tap <b>Fix</b> under their answer, correct it and send.</p>
-              <p>Type <b>teach:</b> to see what you taught, or <b>forget: Doora povondullar</b> to remove one. Your sentences stay in this browser and are sent with your chat messages.</p>
+              <p>Type <b>teach:</b> to see what you taught. Teach a sentence again to correct it. Your sentences stay in this browser and are sent with your chat messages.</p>
               <p>Tap <b>Share with everyone</b> to offer a sentence to all players. It is checked first, without your name. Leave out names and private details. Bad words are not accepted.</p>
             </details>
           </div>
