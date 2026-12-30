@@ -1,6 +1,6 @@
 // Run: npm run check:together   Playing together: messages, smoothing, links, and the room that passes them on.
 import assert from 'node:assert/strict';
-import { cleanName, codeIn, newCode, pack, roleIn, Smoother, Together, unpack, type Spot } from '../src/net/together';
+import { cleanName, cleanSay, codeIn, newCode, pack, roleIn, Smoother, Together, unpack, type Spot } from '../src/net/together';
 import * as THREE from 'three';
 import { InteractionSystem } from '../src/player/interaction';
 import { Room, ROOM_CODE } from '../server/chat/room.js';
@@ -44,6 +44,19 @@ const unknown = new Together('https://chat.test', null, 'home', () => '');
 unknown.join(code);
 assert.deepEqual([unknown.needsMapBake, unknown.status], [true, 'off']);
 
+// A replacement connection must confirm its map before receiving player positions.
+const mapWorld = `map:${'a'.repeat(64)}`;
+const exchanging = new Together('https://chat.test', mapWorld, 'home', () => 'Host');
+const receive = (message: unknown): void => exchanging['hear'](JSON.stringify(message));
+receive(['hi', 'Guest', mapWorld, 'friend']);
+assert.equal(exchanging.status, 'together');
+receive({ n: 2 });
+assert.equal(exchanging.status, 'connecting');
+receive(JSON.parse(pack(10, spot(1))));
+assert.equal(exchanging.other(performance.now()), null);
+receive(['hi', 'Guest', `map:${'b'.repeat(64)}`, 'friend']);
+assert.equal(exchanging.status, 'elsewhere');
+
 // What is out of sight, such as a car a friend is out with, has no prompt and cannot be used
 let there = true, used = 0;
 const things = new InteractionSystem();
@@ -56,6 +69,41 @@ there = false;
 assert.equal(things.tryInteract(), false);
 assert.equal(things.update(feet, eye, true, []), null);
 assert.equal(used, 1);
+
+// Typing to each other: plain short lines, no bad words from either side, and not too many at once
+assert.equal(cleanSay('  Encha\n ullar?\u200b\u202e '), 'Encha ullar?');
+assert.equal(cleanSay('ಎಂಚ ಉಲ್ಲರ್?'), 'ಎಂಚ ಉಲ್ಲರ್?');
+assert.equal(cleanSay('x'.repeat(500)).length, 120);
+for (const bad of [null, 7, '', ' \n ', ['x']]) assert.equal(cleanSay(bad), '');
+assert.ok(JSON.stringify(['say', cleanSay('"'.repeat(500))]).length <= 300); // the room takes no more
+class Wire {
+  static OPEN = 1; static last: Wire;
+  readyState = 1; out: string[] = []; onmessage: (e: { data: string }) => void = () => {}; onclose = () => {};
+  constructor() { Wire.last = this; }
+  send(m: string): void { this.out.push(m); }
+  close(): void { this.readyState = 3; }
+}
+Object.assign(globalThis, { window: globalThis, WebSocket: Wire });
+const me = new Together('https://chat.test', 'loop', 'home', () => 'Asha'), heard: string[] = [];
+me.onSay = (text) => heard.push(text);
+me.join(code);
+const wire = Wire.last, hear = (m: unknown): void => wire.onmessage({ data: JSON.stringify(m) });
+assert.deepEqual(me.say('hello'), { ok: false, why: 'nobody' });
+hear(['say', 'too early']);
+hear({ n: 2 });
+hear(['hi', 'Ravi', 'loop', 'venue']);
+assert.deepEqual([me.status, me.name, me.role], ['together', 'Ravi', 'venue']);
+assert.deepEqual(me.say(' Bale \n chaa parka '), { ok: true, text: 'Bale chaa parka' });
+assert.equal(wire.out.at(-1), '["say","Bale chaa parka"]');
+assert.deepEqual(me.say('sh1t'), { ok: false, why: 'bad word' });
+for (const said of ['Encha ullar?', 'shit', 9, '']) hear(['say', said]);
+assert.deepEqual(heard, ['Encha ullar?']);
+for (let i = 0; i < 20; i++) hear(['say', `${i}`]);
+assert.equal(heard.length, 6); // a flood is cut off
+let sent = 1;
+while (me.say('hi').ok) sent++;
+assert.equal(sent, 6);
+me.leave();
 
 // The room, with stand-ins for Cloudflare's sockets
 class Socket {

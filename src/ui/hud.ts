@@ -127,6 +127,7 @@ export class Hud {
               <kbd>H</kbd><span>Horn</span>
               <kbd>Z X</kbd><span>Left / right indicator</span>
               <kbd>G</kbd><span>Friend in / out when stopped</span>
+              <kbd>Enter</kbd><span>Chat</span>
               <kbd>T</kbd><span>Time of day</span>
               <kbd>M</kbd><span data-sound>Sound: </span>
               <kbd>Esc</kbd><span>Pause</span>
@@ -151,7 +152,7 @@ export class Hud {
                 <button type="button" id="together-go"></button>
               </div>
               <input id="together-link" type="text" readonly aria-label="Invite link" hidden>
-              <p>Your friend starts at their own house, with their own car. Only someone with your link can join, one friend at a time, and you see each other walk and drive. Your name and where you are in the game are passed on, not kept.</p>
+              <p>Your friend starts at their own house, with their own car. Only someone with your link can join, one friend at a time, and you see each other walk and drive. Press <kbd>Enter</kbd> to type to each other; on a phone, tap <b>Chat</b>. Your name, messages and place in the game are passed on, not kept.</p>
             </details>
             <details class="pause-details teach-help">
               <summary>Teach Tulu</summary>

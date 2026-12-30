@@ -22,15 +22,19 @@ export class OtherPlayer {
   private vehicles: Partial<Record<VehicleId, VehicleBase>> = {};
   private readonly tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
   private tagText = '';
+  private readonly bubble = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  private saidFor = 0; // seconds the bubble still shows
   private phase = 0;
 
   constructor() {
+    this.bubble.center.set(0.5, 0); // grows upwards
     this.group.visible = false;
-    this.group.add(this.rig.root, this.tag);
+    this.bubble.visible = false;
+    this.group.add(this.rig.root, this.tag, this.bubble);
   }
 
-  /** Call every frame. `mine` are your own vehicles: theirs, parked at the same place, is left out. */
-  update(seen: { spot: Spot; away: boolean } | null, name: string, role: Role, dt: number, time: number, eye: THREE.Vector3, mine: Record<VehicleId, VehicleBase>): void {
+  /** Call every frame. `mine` are your own vehicles: theirs, parked at the same place, is left out. `borrowed`: you have the keys of their car. */
+  update(seen: { spot: Spot; away: boolean } | null, name: string, role: Role, dt: number, time: number, eye: THREE.Vector3, mine: Record<VehicleId, VehicleBase>, borrowed: boolean): void {
     if (!seen) {
       if (this.group.visible) for (const v of Object.values(this.vehicles)) v.group.visible = false; // forget where it was parked
       this.group.visible = false;
@@ -57,7 +61,7 @@ export class OtherPlayer {
     // You both start at the same desk: do not fill the view with their back
     const inside = Math.hypot(eye.x - x, eye.z - z) < 0.8 && Math.abs(eye.y - y - 1) < 1.5;
     // Their car is one car: while they are out with it, the one parked in your game is not there
-    if (role !== 'home') mine[role].group.visible = mine[role].isOccupied || !this.vehicles[role]?.group.visible;
+    if (role !== 'home') mine[role].group.visible = borrowed || mine[role].isOccupied || !this.vehicles[role]?.group.visible;
     this.rig.root.visible = !riding && !inside;
     this.tag.visible = !inside;
     if (!riding) {
@@ -71,6 +75,50 @@ export class OtherPlayer {
     this.tag.position.set(x, y + (riding === 'bike' ? 2.15 : riding ? 2.35 : place === 'sit' ? 1.6 : 2.05), z);
     const size = Math.max(1, eye.distanceTo(this.tag.position) / 9); // still readable down the road
     this.tag.scale.set(size * 1.6, size * 0.3, 1);
+    this.saidFor -= dt;
+    this.bubble.visible = this.saidFor > 0 && !inside;
+    this.bubble.position.copy(this.tag.position);
+    this.bubble.position.y += size * 0.18;
+    this.bubble.scale.set(size * 3.8, size * 1.9, 1);
+  }
+
+  /** What they typed, over their head for a while. */
+  say(text: string): void {
+    this.saidFor = 5 + text.length * 0.06;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    ctx.font = '600 52px system-ui, sans-serif';
+    const fits = (line: string): boolean => ctx.measureText(line).width <= 880;
+    const lines = [''];
+    for (const word of text.split(' ')) {
+      const line = `${lines[lines.length - 1]} ${word}`.trim();
+      if (fits(line)) lines[lines.length - 1] = line;
+      else lines.push(word);
+    }
+    if (!lines[0]) lines.shift();
+    if (lines.length > 5) lines.splice(5, Infinity, '…');
+    const w = Math.min(960, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 72), h = lines.length * 64 + 36, top = 480 - h;
+    ctx.fillStyle = 'rgba(252, 245, 228, 0.95)';
+    ctx.beginPath();
+    ctx.roundRect((1024 - w) / 2, top, w, h, 34);
+    ctx.moveTo(488, 478);
+    ctx.lineTo(512, 508);
+    ctx.lineTo(536, 478);
+    ctx.fill();
+    ctx.fillStyle = '#1a2826';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    lines.forEach((l, i) => ctx.fillText(l, 512, top + 18 + 32 + i * 64, 900));
+    this.paint(this.bubble, canvas);
+  }
+
+  private paint(sprite: THREE.Sprite, canvas: HTMLCanvasElement): void {
+    sprite.material.map?.dispose();
+    sprite.material.map = new THREE.CanvasTexture(canvas);
+    sprite.material.map.colorSpace = THREE.SRGBColorSpace;
+    sprite.material.needsUpdate = true;
   }
 
   /** Another friend this time. */
@@ -110,9 +158,6 @@ export class OtherPlayer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 256, 50, 470);
-    this.tag.material.map?.dispose();
-    this.tag.material.map = new THREE.CanvasTexture(canvas);
-    this.tag.material.map.colorSpace = THREE.SRGBColorSpace;
-    this.tag.material.needsUpdate = true;
+    this.paint(this.tag, canvas);
   }
 }

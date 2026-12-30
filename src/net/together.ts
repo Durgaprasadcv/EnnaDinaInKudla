@@ -85,6 +85,20 @@ export const cleanName = (name: unknown): string => {
   return tidy && !hasBadWord(tidy) ? tidy : 'Player 2';
 };
 
+export const MAX_SAY = 120; // the room passes on at most 300 characters
+/** One line of plain text, or '' when there is nothing fit to show. */
+export const cleanSay = (text: unknown): string =>
+  (typeof text === 'string' ? text.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, MAX_SAY).trim() : '');
+const BURST = 6, WITHIN = 5000; // messages, ms
+/** Lets a few messages through at a time. */
+const fewAtATime = (): ((now: number) => boolean) => {
+  let times: number[] = [];
+  return (now) => {
+    times = times.filter((t) => now - t < WITHIN);
+    return times.length < BURST && times.push(now) > 0;
+  };
+};
+
 export type Status = 'off' | 'connecting' | 'waiting' | 'together' | 'full' | 'elsewhere';
 
 const MOVING = 100, STILL = 2000, PING = 10_000, DEAD = 25_000; // ms
@@ -96,6 +110,10 @@ export class Together {
   role: Role = 'home';
   /** Changes of status, for the menu and the messages on screen. */
   onStatus: (status: Status, before: Status) => void = () => {};
+  /** They typed something. */
+  onSay: (text: string) => void = () => {};
+  private readonly maySay = fewAtATime();
+  private readonly mayHear = fewAtATime();
   private readonly smoother = new Smoother();
   private socket: WebSocket | null = null;
   private code = '';
@@ -142,6 +160,16 @@ export class Together {
     this.sentAt = now;
     this.last = said;
     this.socket.send(pack(now, spot));
+  }
+
+  /** Type something to them. */
+  say(message: string): { ok: true; text: string } | { ok: false; why: 'bad word' | 'too fast' | 'nobody' } {
+    const text = cleanSay(message);
+    if (!text || this.status !== 'together' || this.socket?.readyState !== WebSocket.OPEN) return { ok: false, why: 'nobody' };
+    if (hasBadWord(text)) return { ok: false, why: 'bad word' };
+    if (!this.maySay(performance.now())) return { ok: false, why: 'too fast' };
+    this.socket.send(JSON.stringify(['say', text]));
+    return { ok: true, text };
   }
 
   /** The other player, or null while there is nobody to show. `away`: their game is in the background or lost its connection. */
@@ -194,6 +222,9 @@ export class Together {
       this.name = cleanName(data[1]);
       this.role = data[3] === 'friend' || data[3] === 'venue' ? data[3] : 'home';
       this.set(data[2] === this.world ? 'together' : 'elsewhere');
+    } else if (Array.isArray(data) && data[0] === 'say') {
+      const text = this.status === 'together' ? cleanSay(data[1]) : '';
+      if (text && !hasBadWord(text) && this.mayHear(performance.now())) this.onSay(text); // their game checks too, but it may not be this one
     } else if (Array.isArray(data)) {
       const heard = this.status === 'together' ? unpack(data) : null;
       if (!heard) return;
@@ -208,7 +239,10 @@ export class Together {
       this.tries = 0;
       this.smoother.clear();
       this.sentAt = -Infinity;
-      if (data.n === 2) this.hello();
+      if (data.n === 2) {
+        this.set('connecting');
+        this.hello();
+      }
       else this.set('waiting');
     }
   }

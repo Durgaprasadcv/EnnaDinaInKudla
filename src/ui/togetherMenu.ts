@@ -40,7 +40,7 @@ export class TogetherMenu {
     });
     together.onStatus = (status, before) => {
       this.draw();
-      if (status === 'together') this.notify(`${together.name} is here!`);
+      if (status === 'together') this.notify(`${together.name} is here! Press Enter to chat`);
       else if (before === 'together' && status !== 'off') this.notify(status === 'waiting' ? `${together.name} has left` : 'Connection lost. Trying again…');
       else if (status === 'full' || status === 'elsewhere') this.notify(this.text.textContent!);
     };

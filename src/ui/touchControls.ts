@@ -9,6 +9,8 @@ const STICK_REACH = 46; // pixels from the middle to full tilt
 /** On-screen joystick, look area and buttons for phones and tablets. Appears on touch devices, or at the first touch. */
 export class TouchControls {
   active = false;
+  /** Type to the friend you are playing with. */
+  onChat: () => void = () => {};
   private readonly root = document.createElement('div');
   private readonly stick: HTMLElement;
   private readonly knob: HTMLElement;
@@ -33,6 +35,7 @@ export class TouchControls {
         <button type="button" class="touch-pedal gas" data-hold="KeyW">Gas</button>
       </div>
       <div class="touch-top">
+        <button type="button" class="touch-chat" aria-label="Type to your friend">Chat</button>
         <button type="button" data-press="KeyT" aria-label="Change time of day">Time</button>
         <button type="button" data-pause aria-label="Pause">Pause</button>
       </div>`;
@@ -46,6 +49,8 @@ export class TouchControls {
       event.preventDefault();
       onPause();
     });
+    // On lifting the finger: only then may a phone open its keyboard
+    this.root.querySelector('.touch-chat')!.addEventListener('pointerup', () => this.onChat());
     this.wireStick();
     this.wireLook();
     // Stops the browser's own pinch and double-tap zoom, and the mouse events it makes up from touches
@@ -148,12 +153,13 @@ export class TouchControls {
     }
   }
 
-  update(mode: GameMode, paused: boolean, prompt: string | null, chatting: boolean): void {
+  update(mode: GameMode, paused: boolean, prompt: string | null, chatting: boolean, friendHere: boolean): void {
     if (!this.active) return;
     const driving = mode === 'DRIVING_CAR' || mode === 'RIDING_BIKE';
     const hidden = paused || chatting;
     if (hidden && this.stickId !== null) this.releaseStick();
     this.root.classList.toggle('hidden', hidden);
+    this.root.classList.toggle('together', friendHere);
     this.root.dataset.mode = driving ? 'drive' : mode === 'WALKING' ? 'walk' : 'sit';
     const wanted = hidden ? '' : prompt ?? '';
     if (wanted === this.shown) return;

@@ -38,5 +38,14 @@
 body.touch .chat-choices button::before { content: none; }
 .chat-choices button:focus-visible, .chat-choices button:hover { border-color: #ffd27d; }
 .chat-choices + .chat-row { margin-top: 8px; }
+/* The friend you play with: messages in passing, under the status card */
+.player-feed { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.player-feed[hidden] { display: none; }
+.player-feed p { max-width: min(320px, 70vw); padding: 5px 11px; border-radius: 10px; background: #101a20cc; color: #f3efe6; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.player-feed b { color: #ffb45e; }
+.player-chat .chat-head b { color: #ffb45e; }
+.player-chat .chat-note:empty { display: none; }
+.player-chat .chat-note { color: #ffd27d; }
+
 /* On a phone held sideways, scroll rather than run off the top */
 .chat-box { max-height: calc(100dvh - 24px); overflow-y: auto; }

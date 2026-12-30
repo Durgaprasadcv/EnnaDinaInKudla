@@ -25,6 +25,7 @@ export function touchWords(text: string | null): string | null {
     .replace(/ \([TM][^)]*\)/g, '')
     .replace(/Brake \(S or Space\) to a stop, then press E/, 'Brake to a stop first')
     .replace(/Hold W to swing higher, S to slow down/, 'Hold Swing higher to go up')
+    .replace(/Press Enter to chat/, 'Tap Chat to talk')
     .replace(/press G/g, 'tap Pick up friend')
     .replace(/[Pp]ress E/g, (m) => (m[0] === 'P' ? 'Tap the button' : 'tap the button'))
     .replace(/ — E to get up/, '');

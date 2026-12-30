@@ -85,6 +85,8 @@ body.touch .touch-controls.hidden { display: none; }
 .touch-actions span { padding: 6px 12px; border-radius: 16px; background: #12272a99; color: #fcf5e4; font: 600 13px/1.3 system-ui, sans-serif; text-align: center; }
 
 .touch-top { position: absolute; top: 10px; right: 150px; display: flex; gap: 8px; }
+.touch-controls:not(.together) .touch-chat { display: none; }
+.touch-controls .touch-chat { border-color: #ffb45e; color: #ffcf96; }
 .touch-controls .touch-top button { min-height: 44px; font-size: 12px; }
 
 /* Fit the HUD around the thumbs */
@@ -118,6 +120,8 @@ body.touch .touch-help { display: grid; gap: 8px; margin-top: 16px; text-align: 
   .touch-controls .touch-pedal { width: 76px; }
   .touch-top { top: 158px; right: 10px; }
   body.touch .hud-top-left { max-width: calc(100% - 140px); }
+  /* Below the buttons under the map, so long messages stay readable */
+  body.touch .player-feed { position: absolute; top: 200px; left: 0; width: calc(100vw - 32px); }
 }
 
 /* Sitting, on the swing or in a rickshaw there is no stick to clear: keep to the bottom edge */

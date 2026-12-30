@@ -35,6 +35,7 @@ import { GuideMarker, type GuideGoal } from './ui/guideMarker';
 import { Together, roleIn, type Role, type Spot } from './net/together';
 import { LOOKS, OtherPlayer } from './net/otherPlayer';
 import { TogetherMenu } from './ui/togetherMenu';
+import { PlayerChat } from './ui/playerChat';
 
 declare global {
   interface Window {
@@ -118,6 +119,7 @@ function bootstrap(map: MapWorld | null): void {
   const pauseGame = (): void => {
     store.setPaused(true);
     chat.close();
+    playerChat.close();
     audio.pause();
     input.clearAll();
     input.exitPointerLock();
@@ -570,19 +572,24 @@ function bootstrap(map: MapWorld | null): void {
   }
 
   // E starts a conversation; Enter does with the friend, whose E is about the car keys
-  const chat = new ChatBox(document.body, (open) => {
+  const typing = (open: boolean): void => {
     input.clearAll();
     input.typing = open;
     if (open) input.exitPointerLock();
     else if (!store.paused) input.requestPointerLock();
+  };
+  const chat = new ChatBox(document.body, (open) => {
+    typing(open);
     if (!open) audio.hush();
   }, (text, who) => audio.say(text, who));
   chat.picked = (reply) => { if (reply.gives) house.kitchen.buy(reply.gives); };
   window.addEventListener('keydown', (event) => {
-    const talk = interaction.getCurrentTarget()?.chat;
-    if (event.code !== 'Enter' || !talk || chat.isOpen || store.paused || store.mode !== 'WALKING') return;
+    if (event.code !== 'Enter' || event.repeat || chat.isOpen || playerChat.isOpen || store.paused) return;
+    const talk = store.mode === 'WALKING' ? interaction.getCurrentTarget()?.chat : undefined;
+    if (!talk && together.status !== 'together') return;
     event.preventDefault();
-    talk();
+    if (talk) talk();
+    else playerChat.open(); // nobody to talk to here: type to the friend you are playing with
   });
 
   // Playing together: you see each other, each in your own game
@@ -592,6 +599,8 @@ function bootstrap(map: MapWorld | null): void {
   const together: Together = new Together(roomServer, roomWorld, ROLE, (): string => togetherMenu.name);
   const togetherMenu: TogetherMenu = new TogetherMenu(hudRoot, together, (message) => store.showNotice(message, 5));
   const otherPlayer = new OtherPlayer();
+  const playerChat: PlayerChat = new PlayerChat(hudRoot, together, typing, (text) => otherPlayer.say(text));
+  touch.onChat = () => { if (!store.paused && !chat.isOpen) playerChat.open(); };
   let seenBefore = false;
   scene.add(otherPlayer.group);
   /** A friend starts on foot at their own house, beside their car, with its key. */
@@ -739,6 +748,7 @@ function bootstrap(map: MapWorld | null): void {
     tourAt = 0;
     hud.setTour(null);
     chat.close();
+    playerChat.close();
     input.exitPointerLock();
     input.clearAll();
     for (const v of allVehicles) v.reset();
@@ -1121,7 +1131,7 @@ function bootstrap(map: MapWorld | null): void {
     seenBefore = seen !== null;
     // While your friend plays, the neighbour they stand for is not also waiting at their house
     if (ROLE === 'home' && !friendRide) friend.setPlayed(seenBefore && together.role === 'friend');
-    otherPlayer.update(seen, together.name, together.role, dt, now / 1000, camera.position, vehicles);
+    otherPlayer.update(seen, together.name, together.role, dt, now / 1000, camera.position, vehicles, together.role !== 'home' && store.hasKey(together.role));
     hud.setOther(seen && { x: seen.spot.x, z: seen.spot.z, name: together.name });
 
     const activeVeh = getActiveVehicle();
@@ -1150,7 +1160,8 @@ function bootstrap(map: MapWorld | null): void {
     );
 
     if (map) renderer.shadowMap.needsUpdate = frame++ % 3 === 0; // thousands of buildings: redraw their shadows less often
-    touch.update(store.mode, store.paused, store.prompt, chat.isOpen);
+    playerChat.update(dt, store.paused);
+    touch.update(store.mode, store.paused, store.prompt, chat.isOpen || playerChat.isOpen, together.status === 'together');
     renderer.render(scene, camera);
   };
 
