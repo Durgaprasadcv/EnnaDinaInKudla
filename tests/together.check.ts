@@ -1,6 +1,8 @@
 // Run: npm run check:together   Playing together: messages, smoothing, links, and the room that passes them on.
 import assert from 'node:assert/strict';
-import { cleanName, codeIn, newCode, pack, roleIn, Smoother, unpack, type Spot } from '../src/net/together';
+import { cleanName, codeIn, newCode, pack, roleIn, Smoother, Together, unpack, type Spot } from '../src/net/together';
+import * as THREE from 'three';
+import { InteractionSystem } from '../src/player/interaction';
 import { Room, ROOM_CODE } from '../server/chat/room.js';
 
 const spot = (x: number, over: Partial<Spot> = {}): Spot => ({ place: 'walk', x, y: 0, z: 5, yaw: 0, pitch: 0, roll: 0, speed: 0, steer: 0, signal: 0, ...over });
@@ -36,6 +38,24 @@ for (const bad of ['', '#ride=', '#ride=short', `#ride=${code}x`, `#x=${code}`])
 assert.equal(cleanName('  <b>Ravi</b>  K. '), 'bRavib K.');
 for (const bad of [undefined, 7, '', '<>', 'shit']) assert.equal(cleanName(bad), 'Player 2');
 assert.equal(cleanName('x'.repeat(50)).length, 16);
+
+// A map without an id cannot be matched with the other player's: no connection at all
+const unknown = new Together('https://chat.test', null, 'home', () => '');
+unknown.join(code);
+assert.deepEqual([unknown.needsMapBake, unknown.status], [true, 'off']);
+
+// What is out of sight, such as a car a friend is out with, has no prompt and cannot be used
+let there = true, used = 0;
+const things = new InteractionSystem();
+things.register({ id: 'car', kind: 'car', position: { x: 0, y: 0, z: -1 }, radius: 3, available: () => there, getPrompt: () => 'E', interact: () => { used++; } });
+const eye = new THREE.PerspectiveCamera(), feet = new THREE.Vector3();
+eye.updateMatrixWorld();
+assert.equal(things.update(feet, eye, true, [])?.id, 'car');
+assert.equal(things.tryInteract(), true);
+there = false;
+assert.equal(things.tryInteract(), false);
+assert.equal(things.update(feet, eye, true, []), null);
+assert.equal(used, 1);
 
 // The room, with stand-ins for Cloudflare's sockets
 class Socket {

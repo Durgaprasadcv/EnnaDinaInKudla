@@ -11,6 +11,7 @@ export interface SeaMask { cell: number; n: number; bits: string }
 
 export interface MapManifest {
   version: 2;
+  mapId?: string; // digest of the baked tiles and manifest; required for shared play
   yawDeg?: number; // how far the map is turned to fit the house; 0 has the gate facing south
   seaLevel?: number; // sea level in game heights (home is 0); ground below it is sea. Missing in older bakes
   seaMask?: SeaMask; // the sea in 50 m cells, for the minimap. Missing in older bakes

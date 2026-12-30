@@ -1,5 +1,6 @@
 // Turn public/map-local/raw/ into game tiles in public/map-local/tiles/ plus manifest.json.
 // `npm run map:bake`. Coordinates are metres from home (+X east, -Z north); heights are relative to home.
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { CHUNK as TILE, DEM_ZOOM, OUT, RAW, clipToSquare, decodePng, joinRings, lat2tile, lon2tile, projector, readConfig, terrarium } from './map-common.mjs';
 
@@ -588,6 +589,7 @@ rmSync(NEXT, { recursive: true, force: true });
 mkdirSync(NEXT, { recursive: true });
 const n = Math.ceil(radiusM / TILE);
 const ids = [];
+const mapHash = createHash('sha256');
 for (let i = -n; i < n; i++) {
   for (let j = -n; j < n; j++) {
     const nx = Math.max(i * TILE, Math.min(0, (i + 1) * TILE)), nz = Math.max(j * TILE, Math.min(0, (j + 1) * TILE));
@@ -595,7 +597,9 @@ for (let i = -n; i < n; i++) {
     const id = `${i}_${j}`;
     const heights = [];
     for (let b = 0; b < GRID; b++) for (let a = 0; a < GRID; a++) heights.push(sample(i * (GRID - 1) + a, j * (GRID - 1) + b));
-    writeFileSync(`${NEXT}/${id}.json`, JSON.stringify({ id, i, j, heights, ...(tiles.get(id) ?? { roads: [], buildings: [], areas: [] }), trees: treesFor(i, j) }));
+    const json = JSON.stringify({ id, i, j, heights, ...(tiles.get(id) ?? { roads: [], buildings: [], areas: [] }), trees: treesFor(i, j) });
+    mapHash.update(json).update('\n');
+    writeFileSync(`${NEXT}/${id}.json`, json);
     ids.push(id);
   }
 }
@@ -622,7 +626,9 @@ for (let b = 0; b < seaN; b++) {
   }
 }
 const seaMask = { cell: SEA_CELL, n: seaN, bits: Buffer.from(seaBits).toString('base64') };
-writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, seaLevel, seaMask, tiles: ids, overview, street }));
+const manifest = { version: 2, yawDeg: cfg.yawDeg, tileSize: TILE, grid: GRID, radiusM, seaLevel, seaMask, tiles: ids, overview, street };
+const mapId = mapHash.update(JSON.stringify(manifest)).digest('hex');
+writeFileSync(`${OUT}/manifest.json`, JSON.stringify({ ...manifest, mapId }));
 const count = (k) => [...tiles.values()].reduce((s, t) => s + t[k].length, 0);
 console.log(`Baked ${ids.length} tiles: ${count('roads')} road runs, ${count('buildings')} buildings, ${count('areas')} areas.`);
 console.log(`Planted ${planted} trees.`);

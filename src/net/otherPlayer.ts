@@ -38,7 +38,10 @@ export class OtherPlayer {
       return;
     }
     this.group.visible = true;
-    if (role !== this.role) this.become(role);
+    if (role !== this.role) {
+      if (this.role !== 'home') mine[this.role].group.visible = true;
+      this.become(role);
+    }
     const { spot, away } = seen;
     const { place, x, y, z, yaw } = spot;
     const riding = isVehicle(place) ? place : null;

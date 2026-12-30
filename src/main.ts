@@ -206,6 +206,7 @@ function bootstrap(map: MapWorld | null): void {
   const venue = new VenueController({ pos: venueSpot.car, yaw: venueSpot.yaw });
   const vehicles: Record<VehicleId, VehicleBase> = { car, bike, friend: friendCar, venue };
   const allVehicles = Object.values(vehicles);
+  const visibleVehicles = () => allVehicles.filter((vehicle) => vehicle.group.visible);
   if (ROLE !== 'home') for (const v of allVehicles) v.dressRider(LOOKS[ROLE]);
   if (ROLE === 'friend') friend.setPlayed(true); // that is you
   for (const v of allVehicles) scene.add(v.group);
@@ -375,7 +376,7 @@ function bootstrap(map: MapWorld | null): void {
     if (getOff) ride.hold = gettingOff = true;
     if (!gettingOff || ride.speed > 0.05) return;
     const { x, z } = ride.position;
-    const colliders = [...groundWorld.solidColliders.filter((c) => !c.id.startsWith('auto_')), ...allVehicles.map((v) => v.getCollider())];
+    const colliders = [...groundWorld.solidColliders.filter((c) => !c.id.startsWith('auto_')), ...visibleVehicles().map((v) => v.getCollider())];
     // Kerb side first (traffic keeps left), then the other side
     const spot = [1, -1].map((side) => [x - Math.cos(ride!.yaw) * 1.9 * side, z + Math.sin(ride!.yaw) * 1.9 * side])
       .find(([sx, sz]) => world.groundHeightAt(sx, sz) !== null && !isCircleBlocked(sx, sz, CONFIG.player.radius, colliders));
@@ -520,6 +521,7 @@ function bootstrap(map: MapWorld | null): void {
     v.openableDoors.forEach((door, n) => interaction.register({
       id: `door_${v.id}_${n}`,
       kind: 'vehicle_door',
+      available: () => v.group.visible,
       position: door.spot,
       radius: 0.75,
       getPrompt: () => (door.isOpen() ? 'E — Close rear door' : 'E — Open rear door'),
@@ -533,6 +535,7 @@ function bootstrap(map: MapWorld | null): void {
       id: `vehicle_${id}`,
       kind: `vehicle_${id}`,
       position: vehicle.position,
+      available: () => vehicle.group.visible,
       radius: { car: 3.4, bike: 2.9, friend: 4.8, venue: 3.4 }[id],
       getPrompt: () => {
         if (store.hasKey(id)) {
@@ -584,7 +587,9 @@ function bootstrap(map: MapWorld | null): void {
 
   // Playing together: you see each other, each in your own game
   const roomServer = ((import.meta.env.VITE_ROOM_URL ?? import.meta.env.VITE_CHAT_URL) as string | undefined)?.trim() ?? '';
-  const together: Together = new Together(roomServer, map ? 'map' : 'loop', ROLE, (): string => togetherMenu.name);
+  const bakeId = map?.manifest.mapId;
+  const roomWorld = !map ? 'loop' : bakeId && /^[a-f0-9]{64}$/.test(bakeId) ? `map:${bakeId}` : null;
+  const together: Together = new Together(roomServer, roomWorld, ROLE, (): string => togetherMenu.name);
   const togetherMenu: TogetherMenu = new TogetherMenu(hudRoot, together, (message) => store.showNotice(message, 5));
   const otherPlayer = new OtherPlayer();
   let seenBefore = false;
@@ -605,7 +610,7 @@ function bootstrap(map: MapWorld | null): void {
     store.setHeldKeys([ROLE]);
     player.placeAt(x, world.groundHeightAt(x, z) ?? at.y, z, Math.atan2(x - at.x, z - at.z));
     store.setMode('WALKING');
-    player.updateWalking(0.016, idleInput, nearWorld, allVehicles.map((v) => v.getCollider()), camera);
+    player.updateWalking(0.016, idleInput, nearWorld, visibleVehicles().map((v) => v.getCollider()), camera);
   };
   const mySpot = (): Spot => {
     const v = driving && vehicles[driving];
@@ -784,9 +789,11 @@ function bootstrap(map: MapWorld | null): void {
   const restore = (): void => {
     const save = readSave(SLOT);
     const place = save && saveSpot(save);
-    if (!save) startAsFriend();
-    // Without the ground there (a map tile that did not load), start fresh rather than in mid-air
-    if (!save || (place && world.groundHeightAt(place[0], place[2], place[1]) === null)) return;
+    // An unavailable saved tile gets the same role-specific spawn as a fresh game.
+    if (!save || (place && world.groundHeightAt(place[0], place[2], place[1]) === null)) {
+      startAsFriend();
+      return;
+    }
     hours = save.hours;
     glow = applyTimeAt(hours, lights);
     tourAt = Math.min(save.tourAt, tour.length);
@@ -816,7 +823,7 @@ function bootstrap(map: MapWorld | null): void {
       spot = place;
       player.placeAt(place[0], place[1], place[2], place[3]);
       store.setMode('WALKING');
-      player.updateWalking(0.016, idleInput, nearWorld, allVehicles.map((v) => v.getCollider()), camera);
+      player.updateWalking(0.016, idleInput, nearWorld, visibleVehicles().map((v) => v.getCollider()), camera);
     }
   };
 
@@ -825,7 +832,7 @@ function bootstrap(map: MapWorld | null): void {
   };
 
   const otherColliders = (excludeId: VehicleId): AABBCollider[] =>
-    allVehicles.filter((v) => v.id !== excludeId).map((v) => v.getCollider());
+    visibleVehicles().filter((v) => v.id !== excludeId).map((v) => v.getCollider());
 
   const handleResize = (): void => {
     const w = window.innerWidth;
@@ -928,7 +935,7 @@ function bootstrap(map: MapWorld | null): void {
       neighborhood.update(
         elapsed,
         [
-          ...allVehicles.map((v) => ({ x: v.position.x, z: v.position.z, clear: v.id === 'bike' ? 1.5 : 2.7 })),
+          ...visibleVehicles().map((v) => ({ x: v.position.x, z: v.position.z, clear: v.id === 'bike' ? 1.5 : 2.7 })),
           ...(modeSnapshot === 'WALKING' ? [player.position] : []),
         ]
       );
@@ -965,7 +972,7 @@ function bootstrap(map: MapWorld | null): void {
         for (const v of allVehicles) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
       } else if (modeSnapshot === 'WALKING') {
         updateRide(dt, false);
-        const vehicleColliders = allVehicles.map((v) => v.getCollider());
+        const vehicleColliders = visibleVehicles().map((v) => v.getCollider());
         player.updateWalking(dt, inputState, nearWorld, vehicleColliders, camera);
 
         const target = interaction.update(player.position, camera, !player.isTransitioning(), nearWorld.cameraBlockers);
@@ -1155,8 +1162,14 @@ function bootstrap(map: MapWorld | null): void {
 if (import.meta.env.DEV || import.meta.env.VITE_FULL_MAP === '1') {
   void loadLocalMap().then(async (map) => {
     const save = map && readSave(slotFor(map));
-    const place = save ? saveSpot(save) : ROLE === 'venue' && map ? venueHome(map).stand : ROLE === 'friend' ? map?.manifest.street.friend?.stand : null;
-    if (map && place) await map.loadAround(place[0], place[2]);
+    if (map) {
+      const place = save && saveSpot(save);
+      if (place) await map.loadAround(place[0], place[2]);
+      if (ROLE !== 'home' && (!place || map.heightAt(place[0], place[2]) === null)) {
+        const stand = ROLE === 'venue' ? venueHome(map).stand : map.manifest.street.friend?.stand ?? venueHome(map).stand;
+        await map.loadAround(stand[0], stand[2]);
+      }
+    }
     bootstrap(map);
   });
 } else {

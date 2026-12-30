@@ -110,13 +110,14 @@ export class Together {
   private readonly me = newCode();
 
   /** `world` tells the real map from the practice loop: the same place is somewhere else on the other. */
-  constructor(private readonly server: string, private readonly world: string, readonly myRole: Role, private readonly myName: () => string) {}
+  constructor(private readonly server: string, private readonly world: string | null, readonly myRole: Role, private readonly myName: () => string) {}
 
   get available(): boolean { return this.server !== ''; }
+  get needsMapBake(): boolean { return this.world === null; }
   get on(): boolean { return this.status !== 'off' && this.status !== 'full'; }
 
   join(code: string): void {
-    if (!this.available || (this.on && code === this.code)) return;
+    if (!this.available || this.needsMapBake || (this.on && code === this.code)) return;
     this.leave();
     this.code = code;
     this.tries = 0;

@@ -37,6 +37,7 @@ export class InteractionSystem {
     let bestScore = -Infinity;
 
     for (const item of this.interactables) {
+      if (item.available?.() === false) continue;
       const dx = item.position.x - playerPos.x;
       const dz = item.position.z - playerPos.z;
       if (Math.abs(item.position.y - playerPos.y) > 1.5) continue; // on another level
@@ -101,7 +102,7 @@ export class InteractionSystem {
   }
 
   tryInteract(): boolean {
-    if (!this.currentTarget) return false;
+    if (!this.currentTarget || this.currentTarget.available?.() === false) return false;
     this.currentTarget.interact();
     return true;
   }

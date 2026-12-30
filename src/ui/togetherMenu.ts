@@ -62,6 +62,7 @@ export class TogetherMenu {
 
   private async press(): Promise<void> {
     const { together } = this;
+    if (together.needsMapBake) return;
     if (together.status !== 'off' && together.status !== 'full') {
       together.leave();
       if (together.myRole === 'home') history.replaceState(null, '', location.pathname + location.search); // a friend keeps the way back in
@@ -82,6 +83,11 @@ export class TogetherMenu {
 
   private draw(): void {
     const { status, name, on, myRole } = this.together, guest = myRole !== 'home';
+    if (this.together.needsMapBake) {
+      this.text.textContent = 'Rebake this local map to play together. Both players need the same bake.';
+      this.go.hidden = this.link.hidden = this.who.parentElement!.hidden = true;
+      return;
+    }
     const invited = !on && codeIn(location.hash) !== null;
     const words: Record<Status, string> = {
       off: invited ? 'A friend invited you. Type your name if you like, then start the game to join.' : 'Invite a friend and see each other in Kudla.',
