@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import type { Anchor, Interactable, KeyId } from '../core/types';
 import { GameStore } from '../core/events';
 
-export const KEY_LABEL: Record<KeyId, string> = { car: 'Jimny keys', bike: 'scooter keys', friend: 'XEV 9S keys' };
+export const KEY_LABEL: Record<KeyId, string> = { car: 'Jimny keys', bike: 'scooter keys', friend: 'XEV 9S keys', venue: 'Venue keys' };
 
-/** Keys that live on the desk; the friend keeps their own. */
-type DeskKey = Exclude<KeyId, 'friend'>;
+/** Keys that live on the desk; the friends keep their own. */
+type DeskKey = 'car' | 'bike';
 
 interface KeyMeshBundle {
   id: DeskKey;

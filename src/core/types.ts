@@ -5,7 +5,7 @@ export type GameMode =
   | 'DRIVING_CAR'
   | 'RIDING_BIKE';
 
-export type VehicleId = 'car' | 'bike' | 'friend'; // Jimny, scooter, the friend's borrowed car
+export type VehicleId = 'car' | 'bike' | 'friend' | 'venue'; // Jimny, scooter, the friend's XEV 9S, the other friend's Venue
 export type KeyId = VehicleId;
 export type CameraView = 'chase' | 'first_person';
 

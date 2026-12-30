@@ -96,11 +96,11 @@ const ROAD_WIDTH = {
   living_street: 5, service: 4, track: 3.5, pedestrian: 3, footway: 2, path: 2, cycleway: 2, steps: 2,
 };
 const tiles = new Map();
-const tileOf = (x, z) => {
-  const key = `${Math.floor(x / TILE)}_${Math.floor(z / TILE)}`;
+const tileAt = (key) => {
   if (!tiles.has(key)) tiles.set(key, { roads: [], buildings: [], areas: [] });
   return tiles.get(key);
 };
+const tileOf = (x, z) => tileAt(`${Math.floor(x / TILE)}_${Math.floor(z / TILE)}`);
 const inside = (x, z) => Math.hypot(x, z) <= radiusM;
 const closed = (g) => g.length > 3 && g[0].lat === g.at(-1).lat && g[0].lon === g.at(-1).lon;
 const overview = [];
@@ -128,7 +128,9 @@ const osmHouses = [];
 /** Densify a road, drop the home clearing, then cut it into runs that each stay in one tile. */
 const addRoad = (width, pts, kind) => {
   let run = null, runKey = null;
-  const flush = () => { if (run && run.length >= 4) tileOf((run[0] + run[2]) / 2, (run[1] + run[3]) / 2).roads.push({ w: width, p: run, ...(kind && { c: kind }) }); run = null; };
+  // Filed under the tile its points were counted in. Going by the points themselves is wrong when they lie on a border:
+  // the whole run could end up next door, at the height of another hill
+  const flush = () => { if (run && run.length >= 4) tileAt(runKey).roads.push({ w: width, p: run, ...(kind && { c: kind }) }); run = null; };
   for (let i = 1; i < pts.length; i++) {
     const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / STEP));
@@ -148,8 +150,7 @@ const addRoad = (width, pts, kind) => {
         const t = Math.max(0, Math.min(cut(px, x), cut(pz, z)));
         const border = [r2(px + (x - px) * t), r2(pz + (z - pz) * t)];
         run.push(...border);
-        const middle = [(run.at(-4) + border[0]) / 2, (run.at(-3) + border[1]) / 2];
-        if (run.length >= 4) tileOf(...middle).roads.push({ w: width, p: run, ...(kind && { c: kind }) });
+        flush();
         run = [...border, ...point];
         runKey = key;
         continue;
@@ -396,15 +397,10 @@ let joined = 0;
 }
 
 const friendAt = friendHouse ? byHouse(0, 11.5) : cfg.friend ? toGame(cfg.friend.lat, cfg.friend.lon) : null;
-let friend = null, route = null;
-if (homeLane && friendAt) {
-  const near = nearestRoad(friendAt);
-  link(near.at, near.a);
-  link(near.at, near.b);
-  route = shortest(GATE, near.at);
-  // The friend waits beside the road, on the house's side, with the car parked along the kerb
-  const n = Math.hypot(friendAt[0] - near.at[0], friendAt[1] - near.at[1]) || 1;
-  const out = [(friendAt[0] - near.at[0]) / n, (friendAt[1] - near.at[1]) / n];
+/** Where a friend waits beside the road, on the side of their house at 'at', with the car parked along the kerb. */
+const beside = (at, near, front) => {
+  const n = Math.hypot(at[0] - near.at[0], at[1] - near.at[1]) || 1;
+  const out = [(at[0] - near.at[0]) / n, (at[1] - near.at[1]) / n];
   const len = Math.hypot(near.b[0] - near.a[0], near.b[1] - near.a[1]) || 1;
   const along = [(near.b[0] - near.a[0]) / len, (near.b[1] - near.a[1]) / len];
   const spot = (o, a) => { const x = near.at[0] + out[0] * o + along[0] * a, z = near.at[1] + out[1] * o + along[1] * a; return [r1(x), r2(heightAt(x, z)), r1(z)]; };
@@ -418,10 +414,21 @@ if (homeLane && friendAt) {
     }
     return [o, from];
   };
-  const stand = friendHouse ? null : free(4.6, 1.2, 0), car = free(3.9, 2.4, 8);
-  const front = friendHouse && byHouse(0.6, 8.5);
-  friend = { house: friendHouse && [r2(friendHouse.x), r2(heightAt(friendHouse.x, friendHouse.z)), r2(friendHouse.z), Number(friendHouse.yaw.toFixed(3))], stand: front ? [r1(front[0]), r2(heightAt(...front)), r1(front[1])] : spot(...stand), car: spot(...car), yaw: r2(Math.atan2(-along[0], -along[1])), clear: near.at };
+  const stand = front ? null : free(4.6, 1.2, 0), car = free(3.9, 2.4, 8);
+  return { stand: front ? [r1(front[0]), r2(heightAt(...front)), r1(front[1])] : spot(...stand), car: spot(...car), yaw: r2(Math.atan2(-along[0], -along[1])) };
+};
+let friend = null, route = null;
+if (homeLane && friendAt) {
+  const near = nearestRoad(friendAt);
+  link(near.at, near.a);
+  link(near.at, near.b);
+  route = shortest(GATE, near.at);
+  friend = { house: friendHouse && [r2(friendHouse.x), r2(heightAt(friendHouse.x, friendHouse.z)), r2(friendHouse.z), Number(friendHouse.yaw.toFixed(3))], ...beside(friendAt, near, friendHouse && byHouse(0.6, 8.5)), clear: near.at };
 }
+// The friend with the Venue ("venue" in map.local.json) lives in one of the mapped houses, anywhere on the map
+const venueAt = cfg.venue ? toGame(cfg.venue.lat, cfg.venue.lon) : null;
+const venueRoad = venueAt && inside(...venueAt) ? nearestRoad(venueAt, tourRoads, 200) : null;
+const venue = venueRoad && beside(venueAt, venueRoad);
 
 // Resample the route evenly and find open, fairly level roadside for the shops and the stops, close to home
 const even = [];
@@ -522,6 +529,13 @@ for (let k = 0; k < even.length && palms.length < 140; k++) {
 // Gardens, roadsides and open land, clear of roads, buildings, water and the modelled places
 const TREES = 170;       // tries per tile
 const TREES_NEAR = 900;  // tries within 2.5 km of home, where most of the driving happens
+// A road in the wrong tile hangs in the air or sinks into the ground, at the height of another hill
+for (const [id, t] of tiles) {
+  const [i, j] = id.split('_').map(Number), off = (v, k) => Math.max(k * TILE - v, v - (k + 1) * TILE);
+  for (const { p } of t.roads) for (let k = 0; k < p.length; k += 2) {
+    if (off(p[k], i) > STEP || off(p[k + 1], j) > STEP) throw new Error(`A road is stored in the wrong tile (${id}). Nothing was changed.`);
+  }
+}
 const roadsIn = new Map(); // road points by tile: most trees stand where people can see them
 for (const [id, t] of tiles) roadsIn.set(id, t.roads.filter((road) => road.w > 2.5).flatMap((road) => Array.from({ length: road.p.length / 2 }, (_, k) => [road.p[k * 2], road.p[k * 2 + 1]])));
 const pick01 = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
@@ -592,6 +606,7 @@ const street = {
   shops: shops === null ? null : shops * 6,
   stops: stops === null ? null : stops * 6,
   friend: friend && { house: friend.house, stand: friend.stand, car: friend.car, yaw: friend.yaw },
+  venue,
   palms,
 };
 rmSync(`${OUT}/tiles`, { recursive: true, force: true });
@@ -613,5 +628,6 @@ console.log(`Baked ${ids.length} tiles: ${count('roads')} road runs, ${count('bu
 console.log(`Planted ${planted} trees.`);
 console.log(`Left out ${dropped} outlines that sit on roads. Joined ${joined} road gaps.`);
 console.log(route ? `Route to the friend: ${even.length * 6} m. Shops: ${shops !== null}. Stops: ${stops !== null}. Palms: ${palms.length}.` : 'No route to a friend (add "friend" to map.local.json).');
+console.log(venue ? 'Placed the friend with the Venue.' : 'No friend with the Venue (add "venue" to map.local.json).');
 
 console.log(tour ? `Baked the Kudla drive: ${tour.map((leg) => leg.name).join(', ')}.` : 'No connected beach drive in this bake. The existing friend route is still available.');

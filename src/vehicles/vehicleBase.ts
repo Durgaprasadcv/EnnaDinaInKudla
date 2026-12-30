@@ -10,7 +10,7 @@ import type {
 } from '../core/types';
 import { CONFIG } from '../core/config';
 import { isCircleBlocked, rayIntoFootprint, resolveCircleCollisions } from '../player/collision';
-import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig } from '../core/avatar';
+import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig, type Look } from '../core/avatar';
 
 type LampKind = 'head' | 'tail' | 'reverse' | 'left' | 'right'; // left/right: amber indicators
 type GroundAt = (x: number, z: number, fromY?: number) => number | null;
@@ -89,6 +89,32 @@ export abstract class VehicleBase {
     return rig;
   }
 
+  /** Someone else drives this one. */
+  dressRider(look: Look): void {
+    const old = this.rider;
+    if (!old) return;
+    const rig = buildAvatar(look);
+    rig.root.position.copy(old.root.position);
+    rig.root.position.y += old.hipHeight - rig.hipHeight;
+    rig.root.visible = false;
+    poseAvatar(rig, this.riderPose, 0, 0, 1);
+    for (const worn of old.body.children.filter((c) => c.userData.worn)) rig.body.add(worn); // the helmet
+    old.root.parent!.add(rig.root);
+    old.root.removeFromParent();
+    this.rider = rig;
+  }
+
+  /** Drive it as another player's game says. Call update(dt, null, []) afterwards for the wheels, lamps and rider. */
+  mirror(to: { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; steer: number; signal: number }, dt: number): void {
+    this.isOccupied = true;
+    this.parkAt([to.x, to.y, to.z, to.yaw, to.pitch, to.roll]);
+    this.speed = to.speed;
+    this.steerAngle = to.steer;
+    this.signal = to.signal < 0 ? 'left' : to.signal > 0 ? 'right' : null;
+    this.signalTurned = false; // theirs cancels itself
+    this.onDynamics(0, Math.min(1, Math.abs(to.speed) / 4.5), dt); // leans the scooter
+  }
+
   reset(): void {
     this.position.set(this.spawnAnchor.pos[0], this.spawnAnchor.pos[1], this.spawnAnchor.pos[2]);
     this.yaw = this.spawnAnchor.yaw;
@@ -101,7 +127,7 @@ export abstract class VehicleBase {
     this.syncTransform();
   }
 
-  /** Where it stands, for saving: x, y, z, yaw, and its tilt on the slope. */
+  /** Where it is: x, y, z, yaw, and its tilt on the slope. */
   parking(): number[] {
     return [...this.position.toArray(), this.yaw, this.slopePitch, this.slopeRoll];
   }
@@ -152,7 +178,7 @@ export abstract class VehicleBase {
     // the seat is: right in the right-hand-drive Jimny and friend's car; the scooter has no side, so left (its stand).
     // Start each sweep at the vehicle's corresponding door/dismount edge.
     const halfWidth = this.id === 'bike' ? 0.3 : 0.95;
-    const halfLength = { car: 2.05, bike: 1.05, friend: 2.37 }[this.id];
+    const halfLength = { car: 2.05, bike: 1.05, friend: 2.37, venue: 2.0 }[this.id];
     const candidates = [
       {
         startX: this.position.x - rightX * halfWidth,
@@ -419,7 +445,7 @@ export abstract class VehicleBase {
 
   /** Ride the terrain: height from the ground under the wheels, nose and side tilt from front/back and left/right. */
   private followGround(groundHeightAt: GroundAt, dt: number): void {
-    const half = { car: 1.3, bike: 0.65, friend: 1.38 }[this.id]; // half the wheelbase
+    const half = { car: 1.3, bike: 0.65, friend: 1.38, venue: 1.25 }[this.id]; // half the wheelbase
     const side = this.id === 'bike' ? 0.01 : 0.78;
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = -fz, rz = fx;
     const at = (u: number, v: number) =>

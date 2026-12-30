@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AABBCollider, InputState, KeyId, SeatSpec, Vec3, WorldSnapshot } from '../core/types';
-import { buildAvatar, poseAvatar, type AvatarPose } from '../core/avatar';
+import { buildAvatar, poseAvatar, type AvatarPose, type AvatarRig, type Look } from '../core/avatar';
 import { CONFIG } from '../core/config';
 import { rayIntoFootprint, stepOnFoot, type Air } from './collision';
 
@@ -22,8 +22,8 @@ export type Seat = Pick<SeatSpec, 'seat' | 'stand' | 'eyeHeight' | 'pitch'> & { 
 
 export class PlayerController {
   readonly position = new THREE.Vector3();
-  private readonly rig = buildAvatar();
-  readonly avatar = this.rig.root;
+  private readonly rig: AvatarRig;
+  readonly avatar: THREE.Group;
 
   // Camera orbit heading (yaw=0 looks toward -Z)
   yaw = 0;
@@ -59,10 +59,12 @@ export class PlayerController {
   private transitionEndLook = new THREE.Vector3();
   private onTransitionComplete: (() => void) | null = null;
 
-  constructor(private readonly desk: Seat) {
+  constructor(private readonly desk: Seat, look?: Look) {
+    this.rig = buildAvatar(look);
+    this.avatar = this.rig.root;
     this.at = desk;
     this.avatar.name = 'player_avatar';
-    this.keyBadges = { car: this.buildKeyFob('#ef473a'), bike: this.buildKeyFob('#3b9eff'), friend: this.buildKeyFob('#f3f5f6') };
+    this.keyBadges = { car: this.buildKeyFob('#ef473a'), bike: this.buildKeyFob('#3b9eff'), friend: this.buildKeyFob('#f3f5f6'), venue: this.buildKeyFob('#79a9dc') };
     this.resetToDesk();
   }
 
@@ -100,6 +102,12 @@ export class PlayerController {
     this.rig.hand.getWorldPosition(out);
     return this.avatarYaw;
   }
+
+  /** How the body looks right now, for the other player. */
+  showing(): { yaw: number; pose: AvatarPose } {
+    return { yaw: this.avatarYaw, pose: this.pose };
+  }
+  private pose: AvatarPose = 'stand';
 
   private keyCount = 0;
   private pocketAt = 0;
@@ -268,6 +276,7 @@ export class PlayerController {
     this.avatar.position.copy(this.position);
     this.avatar.rotation.y = this.avatarYaw;
     this.animationTime += dt;
+    this.pose = pose;
     poseAvatar(this.rig, pose, this.walkPhase, this.animationTime, dt);
     camera.position.copy(this.computeFollowCameraPos(world, dt));
     camera.lookAt(this.focus);
@@ -357,9 +366,10 @@ export class PlayerController {
     this.animationTime += dt;
     // Cadence follows ground speed so feet don't skate (stride ~2.2 m walking, ~2.8 m running)
     if (moving) this.walkPhase += dt * Math.PI * 2 * (sprinting ? CONFIG.player.sprintSpeed / 2.8 : CONFIG.player.walkSpeed / 2.2);
+    this.pose = this.air.vy !== null ? 'jump' : moving ? (sprinting ? 'run' : 'walk') : 'stand';
     poseAvatar(
       this.rig,
-      this.air.vy !== null ? 'jump' : moving ? (sprinting ? 'run' : 'walk') : 'stand',
+      this.pose,
       this.walkPhase,
       this.animationTime,
       dt,

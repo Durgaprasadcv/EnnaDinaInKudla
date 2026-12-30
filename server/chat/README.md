@@ -40,3 +40,10 @@ be corrected on `/review`; new game lines need a line there too), set a password
 `npx wrangler secret put OWNER_KEY`, then deploy. Without it, chat works as before and sharing says it is not ready.
 
 Check: `node tests/chat.check.mjs` from the project root.
+
+## Playing together
+
+Two players with the same invite link (`#ride=<code>`) see each other. `room.js` passes positions and names from one to the
+other and stores nothing; it is a Cloudflare Durable Object (free plan), created by the first deploy with the settings in
+`wrangler.toml`. The game connects to the chat backend's address, or to `VITE_ROOM_URL` when that is set, for trying it out
+with `npx wrangler dev`. A player sends at most ten positions a second, and one every two seconds while standing still.

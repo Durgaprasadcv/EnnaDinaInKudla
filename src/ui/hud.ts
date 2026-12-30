@@ -137,6 +137,22 @@ export class Hud {
               <summary>Visit a friend</summary>
               <p>Turn off the Kudla drive guide, then follow the green <b class="friend">Friend</b> marker. Park, get out, and press <kbd>E</kbd> at your friend to borrow the XEV 9S. Talk to your friend again to return the key.</p>
             </details>
+            <details class="pause-details together" id="together" hidden>
+              <summary>Play together</summary>
+              <p id="together-text" role="status"></p>
+              <div class="together-row">
+                <select id="together-who" aria-label="Who you are inviting">
+                  <option value="xev">Friend with the XEV 9S</option>
+                  <option value="venue">Friend with the Venue</option>
+                </select>
+              </div>
+              <div class="together-row">
+                <input id="together-name" type="text" maxlength="16" autocomplete="off" aria-label="Your name, shown to your friend" placeholder="Your name">
+                <button type="button" id="together-go"></button>
+              </div>
+              <input id="together-link" type="text" readonly aria-label="Invite link" hidden>
+              <p>Your friend starts at their own house, with their own car. Only someone with your link can join, one friend at a time, and you see each other walk and drive. Your name and where you are in the game are passed on, not kept.</p>
+            </details>
             <details class="pause-details teach-help">
               <summary>Teach Tulu</summary>
               <p>When you chat with someone, type a Tulu sentence with its meaning in square brackets:<br><b>Doora povondullar [where are you going]</b></p>
@@ -180,6 +196,12 @@ export class Hud {
       event.stopPropagation();
       onResumeClick();
     });
+  }
+
+  private other: { x: number; z: number; name: string } | null = null;
+  /** The other player on the small map, when playing together. */
+  setOther(other: { x: number; z: number; name: string } | null): void {
+    this.other = other;
   }
 
   private tour: TourLeg | null = null;
@@ -277,13 +299,13 @@ export class Hud {
     const hasScooterKey = snapshot.heldKeys.includes('bike');
     const hasBothKeys = hasJimnyKey && hasScooterKey;
     const hasFriendKey = snapshot.heldKeys.includes('friend');
-    const names = [hasJimnyKey && 'Jimny', hasScooterKey && 'Scooter', hasFriendKey && 'XEV 9S'].filter(Boolean);
+    const names = [hasJimnyKey && 'Jimny', hasScooterKey && 'Scooter', hasFriendKey && 'XEV 9S', snapshot.heldKeys.includes('venue') && 'Venue'].filter(Boolean);
     const keyText = names.length ? `${names.join(' + ')} keys` : 'No Keys';
     if (this.keyTextEl.textContent !== keyText) {
       this.keyDotsEl.children[0].classList.toggle('hidden', names.length > 0);
       this.keyDotsEl.children[1].classList.toggle('hidden', !hasJimnyKey);
       this.keyDotsEl.children[2].classList.toggle('hidden', !hasScooterKey);
-      this.keyDotsEl.children[3].classList.toggle('hidden', !hasFriendKey);
+      this.keyDotsEl.children[3].classList.toggle('hidden', !hasFriendKey && !snapshot.heldKeys.includes('venue'));
       this.keyTextEl.textContent = keyText;
     }
 
@@ -451,6 +473,7 @@ export class Hud {
         .filter((l) => !tour?.name.startsWith(l.label)) // the drive's own marker replaces it
         .map((l) => (l.label === 'Friend' ? { ...l, color: '#9af3a0' } : l));
       if (tour && tour.name !== 'Home') places.push({ label: tour.name, ...tourDestination(tour), color: '#f5cc7c' });
+      if (this.other) places.push({ label: this.other.name, x: this.other.x, z: this.other.z, color: '#ffb45e' });
       const taken = [{ x: homeLabelX, y: homeLabelY, w: 32 }]; // main labels never cover each other, even waiting at the same edge
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = 'rgba(20, 30, 28, 0.85)';

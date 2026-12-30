@@ -1,8 +1,12 @@
 // Chat backend for the game's characters: a free Cloudflare Worker. See README.md here.
 // POST { who, text, history: [{ me, them }], taught: [[tulu, meaning]] } -> { reply }
 // GET /words -> { phrases: [[tulu, meaning]], edits: [[original, tulu, meaning]], spelling: [[tulu, kannada]] }   POST /share, /review: see words.js
+// GET /room/<code> (a WebSocket) -> playing together: see room.js
 import { hasBadWord } from '../../src/core/badWords.ts';
+import { ROOM_CODE } from './room.js';
 import { clean, matching, pairOf, relevant, review, reviewPage, share, sharedWords } from './words.js';
+
+export { Room } from './room.js';
 
 // Tried in order. None is on Cloudflare's paid-only list (checked 29 Dec 2026).
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
@@ -174,6 +178,14 @@ export default {
     headers['Access-Control-Allow-Origin'] = origin;
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: { ...headers, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' } });
+    }
+    if (pathname.startsWith('/room/')) {
+      const code = pathname.slice(6);
+      if (!ROOM_CODE.test(code)) return answer(400, { error: 'not a room' });
+      if (request.headers.get('Upgrade') !== 'websocket') return answer(426, { error: 'use a WebSocket' });
+      if (!env.ROOMS) return answer(503, { error: 'not set up' });
+      if (env.LIMIT && !(await env.LIMIT.limit({ key: `room ${request.headers.get('CF-Connecting-IP') ?? 'unknown'}` })).success) return answer(429, { error: 'slow down' });
+      return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
     }
     const now = Date.now();
     if (pathname === '/words' && request.method === 'GET') {

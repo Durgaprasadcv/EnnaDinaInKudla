@@ -429,6 +429,42 @@ body {
   outline: 2px solid #fff2d9;
   outline-offset: 3px;
 }
+.together-row {
+  display: flex;
+  gap: 8px;
+  padding: 0 2px 10px;
+}
+.together input,
+.together select {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid #f4e7ca40;
+  border-radius: 9px;
+  background: #101d22;
+  color: #fff2d9;
+  font: inherit;
+  font-size: 16px; /* smaller, and an iPhone zooms in */
+}
+#together-link {
+  display: block;
+  width: calc(100% - 4px);
+  margin: 0 2px 10px;
+  font-size: 13px;
+}
+.together [hidden] { display: none !important; }
+.together button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: #f1cb83;
+  color: #1c292b;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
 .how-to b.car { color: #ff7a6e; }
 .how-to b.bike { color: #6db8ff; }
 .how-to b.friend { color: #9af3a0; }

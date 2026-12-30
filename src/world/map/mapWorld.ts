@@ -26,6 +26,7 @@ export interface MapManifest {
     shops: number | null; // metres along the route with open roadside
     stops: number | null;
     friend: { house?: [x: number, y: number, z: number, yaw: number] | null; stand: [number, number, number]; car: [number, number, number]; yaw: number } | null;
+    venue?: { stand: [number, number, number]; car: [number, number, number]; yaw: number } | null; // the friend with the Venue
     palms: Array<[x: number, y: number, z: number, height: number]>;
   };
 }
@@ -232,11 +233,11 @@ export class MapWorld {
     return mask;
   }
 
-  /** Height of a tile's ground, on the same triangles it is drawn with. Points just outside use its edge. */
+  /** Height of a tile's ground, on the same triangles it is drawn with. Just outside, the slope at its edge goes on. */
   private surface(d: MapTileData, x: number, z: number): number {
     const { tileSize: s, grid: g } = this.manifest;
-    const fx = Math.max(0, Math.min(g - 1, ((x - d.i * s) / s) * (g - 1))), fz = Math.max(0, Math.min(g - 1, ((z - d.j * s) / s) * (g - 1)));
-    const a = Math.min(g - 2, Math.floor(fx)), b = Math.min(g - 2, Math.floor(fz));
+    const fx = ((x - d.i * s) / s) * (g - 1), fz = ((z - d.j * s) / s) * (g - 1);
+    const a = Math.max(0, Math.min(g - 2, Math.floor(fx))), b = Math.max(0, Math.min(g - 2, Math.floor(fz)));
     const tx = fx - a, tz = fz - b, h = d.heights;
     const right = h[b * g + a + 1], below = h[(b + 1) * g + a];
     if (tx + tz <= 1) return h[b * g + a] * (1 - tx - tz) + right * tx + below * tz;

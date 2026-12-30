@@ -134,12 +134,14 @@ export class BikeController extends VehicleBase {
     helmet.position.set(0, 0.74, 0);
     helmet.scale.set(1, 1.05, 1.1);
     helmet.castShadow = true;
+    helmet.userData.worn = true;
     rider.body.add(helmet);
     const visor = new THREE.Mesh(
       new THREE.BoxGeometry(0.22, 0.08, 0.05),
       new THREE.MeshStandardMaterial({ color: '#1a202c', roughness: 0.15, metalness: 0.7 })
     );
     visor.position.set(0, 0.73, -0.14);
+    visor.userData.worn = true;
     rider.body.add(visor);
   }
 

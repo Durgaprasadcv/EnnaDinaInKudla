@@ -22,6 +22,8 @@ import { KEY_LABEL, KeysManager } from './items/keysManager';
 import { CarController } from './vehicles/carController';
 import { BikeController } from './vehicles/bikeController';
 import { FriendCarController } from './vehicles/friendCarController';
+import { VenueController } from './vehicles/venueController';
+import { VENUE_HOME } from './world/friend';
 import type { Rickshaw } from './world/streetLife';
 import type { VehicleBase } from './vehicles/vehicleBase';
 import { Hud } from './ui/hud';
@@ -30,6 +32,9 @@ import { TouchControls } from './ui/touchControls';
 import { GREETINGS, repliesTo } from './world/talk';
 import { touchWords } from './ui/touchWords';
 import { GuideMarker, type GuideGoal } from './ui/guideMarker';
+import { Together, roleIn, type Role, type Spot } from './net/together';
+import { LOOKS, OtherPlayer } from './net/otherPlayer';
+import { TogetherMenu } from './ui/togetherMenu';
 
 declare global {
   interface Window {
@@ -42,14 +47,26 @@ declare global {
       car: CarController;
       bike: BikeController;
       friendCar: FriendCarController;
+      venue: VenueController;
       keysManager: KeysManager;
       interaction: InteractionSystem;
+      together: Together;
     };
   }
 }
 
-/** The real map and the practice loop keep separate saves. */
-const slotFor = (map: MapWorld | null): string => `kudla-save-${map ? 'map' : 'loop'}`;
+/** Who you are: at home, or a friend who opened an invite link and starts at their own house. */
+const ROLE: Role = roleIn(location.hash);
+/** The real map and the practice loop keep separate saves, and so does playing as a friend. */
+const slotFor = (map: MapWorld | null): string => `kudla-save-${map ? 'map' : 'loop'}${ROLE === 'home' ? '' : `-${ROLE}`}`;
+/** Where the friend with the Venue starts and parks. */
+const venueHome = (map: MapWorld | null): typeof VENUE_HOME => {
+  if (!map) return VENUE_HOME;
+  const { venue, friend } = map.manifest.street;
+  if (venue) return venue;
+  const [x, y, z] = friend?.car ?? [0, 0, 30]; // a map baked before there was one: behind the XEV 9S
+  return { stand: friend?.stand ?? [x, y, z], car: [x + Math.sin(friend?.yaw ?? 0) * 6, y, z + Math.cos(friend?.yaw ?? 0) * 6], yaw: friend?.yaw ?? 0 };
+};
 
 function bootstrap(map: MapWorld | null): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -120,6 +137,7 @@ function bootstrap(map: MapWorld | null): void {
     audio.start(); // needs this click as the user gesture
     // Request pointer lock if possible; if refused, click-and-drag fallback still works.
     input.requestPointerLock();
+    togetherMenu.play();
   };
 
   // World
@@ -169,7 +187,7 @@ function bootstrap(map: MapWorld | null): void {
   const { chairSeat, standSpot } = world.anchors;
   // Getting up from the desk turns a little left, which puts both keys to the right of the body
   const deskSeat: Seat = { seat: chairSeat, stand: standSpot, eyeHeight: CONFIG.player.eyeHeightSeated, pitch: -0.05, standTurn: 0.45 };
-  const player = new PlayerController(deskSeat);
+  const player = new PlayerController(deskSeat, LOOKS[ROLE]);
   scene.add(player.avatar);
   const interaction = new InteractionSystem();
 
@@ -184,8 +202,12 @@ function bootstrap(map: MapWorld | null): void {
   const car = new CarController(world.anchors.carSpawn);
   const bike = new BikeController(world.anchors.bikeSpawn);
   const friendCar = new FriendCarController(friend.carSpawn);
-  const vehicles: Record<VehicleId, VehicleBase> = { car, bike, friend: friendCar };
+  const venueSpot = venueHome(map);
+  const venue = new VenueController({ pos: venueSpot.car, yaw: venueSpot.yaw });
+  const vehicles: Record<VehicleId, VehicleBase> = { car, bike, friend: friendCar, venue };
   const allVehicles = Object.values(vehicles);
+  if (ROLE !== 'home') for (const v of allVehicles) v.dressRider(LOOKS[ROLE]);
+  if (ROLE === 'friend') friend.setPlayed(true); // that is you
   for (const v of allVehicles) scene.add(v.group);
   let driving: VehicleId | null = null;
   const tour = map ? (map.manifest.street.tour ?? []) : PRACTICE_TOUR;
@@ -196,6 +218,7 @@ function bootstrap(map: MapWorld | null): void {
     car: { x: -0.38, y: 0.8, z: 0.22, pose: 'sit' },
     bike: { x: 0, y: 0.9, z: 0.78, pose: 'scooter' },
     friend: { x: -0.4, y: 0.8, z: 0.16, pose: 'sit' },
+    venue: { x: -0.36, y: 0.8, z: 0.22, pose: 'sit' },
   } as const;
   let friendRide: VehicleId | null = null;
   const friendNear = (v: VehicleBase): boolean => {
@@ -490,6 +513,7 @@ function bootstrap(map: MapWorld | null): void {
     car: { name: 'Jimny', enter: 'E — Enter Jimny', need: 'Jimny keys needed — on your desk', color: '#ef473a' },
     bike: { name: 'scooter', enter: 'E — Mount scooter', need: 'Scooter keys needed — on your desk', color: '#3b9eff' },
     friend: { name: 'XEV 9S', enter: 'E — Enter XEV 9S', need: 'XEV 9S keys needed — ask your friend', color: '#f3f5f6' },
+    venue: { name: 'Venue', enter: 'E — Enter Venue', need: 'Your friend has the Venue keys', color: '#79a9dc' },
   };
   // Rear doors open and close by hand when you stand right beside them
   for (const v of allVehicles) {
@@ -509,7 +533,7 @@ function bootstrap(map: MapWorld | null): void {
       id: `vehicle_${id}`,
       kind: `vehicle_${id}`,
       position: vehicle.position,
-      radius: { car: 3.4, bike: 2.9, friend: 4.8 }[id],
+      radius: { car: 3.4, bike: 2.9, friend: 4.8, venue: 3.4 }[id],
       getPrompt: () => {
         if (store.hasKey(id)) {
           return VEHICLE_TEXT[id].enter;
@@ -558,9 +582,47 @@ function bootstrap(map: MapWorld | null): void {
     talk();
   });
 
+  // Playing together: you see each other, each in your own game
+  const roomServer = ((import.meta.env.VITE_ROOM_URL ?? import.meta.env.VITE_CHAT_URL) as string | undefined)?.trim() ?? '';
+  const together: Together = new Together(roomServer, map ? 'map' : 'loop', ROLE, (): string => togetherMenu.name);
+  const togetherMenu: TogetherMenu = new TogetherMenu(hudRoot, together, (message) => store.showNotice(message, 5));
+  const otherPlayer = new OtherPlayer();
+  let seenBefore = false;
+  scene.add(otherPlayer.group);
+  /** A friend starts on foot at their own house, beside their car, with its key. */
+  const startAsFriend = (): void => {
+    if (ROLE === 'home') return;
+    const { position: at, yaw } = vehicles[ROLE];
+    const theirs = ROLE === 'friend' ? friend.home : { x: venueSpot.stand[0], z: venueSpot.stand[2] };
+    refreshNear(at.x, at.z, at.y);
+    // At their door, or else behind or ahead of the car: the first place with room for the camera at their back
+    const spots = [[theirs.x, theirs.z], ...[4.5, -4.5].map((d) => [at.x + Math.sin(yaw) * d, at.z + Math.cos(yaw) * d])];
+    const roomy = ([x, z]: number[]): boolean => {
+      const away = Math.hypot(x - at.x, z - at.z) || 1;
+      return [0, 1.5, 3, 4.4].every((d) => !isCircleBlocked(x + ((x - at.x) / away) * d, z + ((z - at.z) / away) * d, 0.45, groundWorld.solidColliders));
+    };
+    const [x, z] = spots.find(roomy) ?? spots[0];
+    store.setHeldKeys([ROLE]);
+    player.placeAt(x, world.groundHeightAt(x, z) ?? at.y, z, Math.atan2(x - at.x, z - at.z));
+    store.setMode('WALKING');
+    player.updateWalking(0.016, idleInput, nearWorld, allVehicles.map((v) => v.getCollider()), camera);
+  };
+  const mySpot = (): Spot => {
+    const v = driving && vehicles[driving];
+    if (v) {
+      const [x, y, z, yaw, pitch, roll] = v.parking();
+      return { place: v.id, x, y, z, yaw, pitch, roll, speed: v.speed, steer: v.steerAngle, signal: v.signal === 'left' ? -1 : v.signal ? 1 : 0 };
+    }
+    const { x, y, z } = player.position;
+    const seated = store.mode === 'SEATED_AT_DESK' || store.mode === 'RESTING';
+    const { yaw, pose } = player.showing();
+    const place = seated ? 'sit' : store.paused ? 'stand' : pose === 'walk' || pose === 'run' || pose === 'jump' ? pose : 'stand';
+    return { place, x, y, z, yaw: seated ? player.yaw : yaw, pitch: 0, roll: 0, speed: 0, steer: 0, signal: 0 };
+  };
+
   // Dev-only automated QA handle (stripped in production builds)
   if (import.meta.env.DEV) {
-    window.__game = { weather, chores, store, player, car, bike, friendCar, keysManager, interaction, map };
+    window.__game = { weather, chores, store, player, car, bike, friendCar, venue, keysManager, interaction, map, together };
   }
 
   const idleInput: InputState = {
@@ -621,12 +683,13 @@ function bootstrap(map: MapWorld | null): void {
       if (atFriends && !store.hasKey('friend')) {
         return { goal: { ...friend.position, y: friend.position.y - 1.2, color: '#7ee081', height: 2.4 }, objective: 'Say hi to your friend and press E' };
       }
-      if (nearest === 'friend' || (atFriends && distTo('friend') < 25)) {
-        const { x, y, z } = friendCar.position;
-        return { goal: { x, y, z, color: VEHICLE_TEXT.friend.color, height: 3 }, objective: 'Walk to the XEV 9S and press E' };
+      const theirs = nearest === 'venue' ? 'venue' : nearest === 'friend' || (atFriends && distTo('friend') < 25) ? 'friend' : null;
+      if (theirs) {
+        const { x, y, z } = vehicles[theirs].position;
+        return { goal: { x, y, z, color: VEHICLE_TEXT[theirs].color, height: 3 }, objective: `Walk to the ${VEHICLE_TEXT[theirs].name} and press E` };
       }
     }
-    const key = store.heldKeys.filter((k) => k !== 'friend').sort((p, q) => distTo(p) - distTo(q))[0];
+    const key = store.heldKeys.filter((k) => k === 'car' || k === 'bike').sort((p, q) => distTo(p) - distTo(q))[0];
     const missing = (['car', 'bike'] as const).find((id) => !store.hasKey(id));
     // After parking, climbing the stair with a key still on the desk means going back for it.
     const goingUp = !key || (missing !== undefined && parked && upstairs);
@@ -692,9 +755,11 @@ function bootstrap(map: MapWorld | null): void {
     store.cameraView = 'chase';
     store.speedKmh = 0;
     store.prompt = null;
-    store.showNotice('Reset to computer desk');
+    store.showNotice(ROLE === 'home' ? 'Reset to computer desk' : 'Back at your house');
     hasStarted = false;
     store.setPaused(true);
+    startAsFriend();
+    if (ROLE !== 'home') void map?.loadAround(player.position.x, player.position.z).then(startAsFriend); // their hill may have been unloaded
   };
 
   // Progress is saved every few seconds, on pause and when the page closes; the real map and the practice loop apart
@@ -705,10 +770,11 @@ function bootstrap(map: MapWorld | null): void {
     if (!hasStarted) return;
     if (ride || (store.mode === 'WALKING' && !player.isTransitioning())) spot = [...player.position.toArray(), player.yaw];
     const [homeX, , homeZ] = world.anchors.frontDoorOut.pos;
-    const out = spot && Math.hypot(spot[0] - homeX, spot[2] - homeZ) > 30;
+    const out = spot && (ROLE !== 'home' || Math.hypot(spot[0] - homeX, spot[2] - homeZ) > 30);
+    if (ROLE !== 'home' && !driving && !spot) return;
     writeSave(SLOT, {
       hours, tourAt, muted: audio.muted, friendIn: friendRide, keys: [...store.heldKeys],
-      vehicles: { car: car.parking(), bike: bike.parking(), friend: friendCar.parking() },
+      vehicles: { car: car.parking(), bike: bike.parking(), friend: friendCar.parking(), venue: venue.parking() },
       at: driving ?? (out ? spot! : 'desk'), ...house.kitchen.stock(), watered: chores.watered(),
     });
   };
@@ -718,13 +784,17 @@ function bootstrap(map: MapWorld | null): void {
   const restore = (): void => {
     const save = readSave(SLOT);
     const place = save && saveSpot(save);
+    if (!save) startAsFriend();
     // Without the ground there (a map tile that did not load), start fresh rather than in mid-air
     if (!save || (place && world.groundHeightAt(place[0], place[2], place[1]) === null)) return;
     hours = save.hours;
     glow = applyTimeAt(hours, lights);
     tourAt = Math.min(save.tourAt, tour.length);
     store.setHeldKeys(save.keys);
-    for (const v of allVehicles) v.parkAt(save.vehicles[v.id]);
+    for (const v of allVehicles) {
+      const parked = save.vehicles[v.id];
+      if (parked) v.parkAt(parked);
+    }
     house.kitchen.setStock(save);
     chores.setWatered(save.watered);
     if (save.friendIn) {
@@ -1021,8 +1091,10 @@ function bootstrap(map: MapWorld | null): void {
         goal = { ...next, y: world.groundHeightAt(next.x, next.z) ?? next.y, color: '#f5cc7c', height: 2.3 };
         objective = `Kudla drive · ${tourAt + 1} of ${tour.length} · ${leg.name}`;
       } else if (activeVehicle) {
-        const home = { car: world.anchors.carSpawn, bike: world.anchors.bikeSpawn, friend: friend.carSpawn }[activeVehicle.id].pos;
-        if (!store.hasKey('friend') && !friend.riding) {
+        const home = { car: world.anchors.carSpawn, bike: world.anchors.bikeSpawn, friend: friend.carSpawn, venue: { pos: venueSpot.car } }[activeVehicle.id].pos;
+        if (ROLE !== 'home') {
+          objective = seenBefore ? `${together.name} is on the small map in orange` : 'Drive to your friend: follow HOME on the small map';
+        } else if (!store.hasKey('friend') && !friend.riding) {
           goal = alongRoute({ ...friend.position, y: friend.position.y - 1.2, color: '#7ee081', height: 3.2 }, activeVehicle.position, 1);
           objective = 'Visit your friend: follow the green marker';
         } else if (Math.hypot(activeVehicle.position.x - home[0], activeVehicle.position.z - home[2]) > 25) {
@@ -1035,6 +1107,15 @@ function bootstrap(map: MapWorld | null): void {
       guide.update(goal, elapsed, camera.position);
       hud.setObjective(touch.active ? touchWords(objective) : objective);
     }
+
+    // Also while paused: the other game runs on
+    together.send(mySpot(), now);
+    const seen = together.other(now);
+    seenBefore = seen !== null;
+    // While your friend plays, the neighbour they stand for is not also waiting at their house
+    if (ROLE === 'home' && !friendRide) friend.setPlayed(seenBefore && together.role === 'friend');
+    otherPlayer.update(seen, together.name, together.role, dt, now / 1000, camera.position, vehicles);
+    hud.setOther(seen && { x: seen.spot.x, z: seen.spot.z, name: together.name });
 
     const activeVeh = getActiveVehicle();
     const mapPos = activeVeh ? activeVeh.position : player.position;
@@ -1054,9 +1135,9 @@ function bootstrap(map: MapWorld | null): void {
         playerYaw: mapYaw,
         carPos: { x: car.position.x, y: car.position.y, z: car.position.z },
         bikePos: { x: bike.position.x, y: bike.position.y, z: bike.position.z },
-        friendCarPos: { x: friendCar.position.x, y: friendCar.position.y, z: friendCar.position.z },
+        friendCarPos: ROLE === 'venue' ? venue.position : friendCar.position,
         keyLocation: 'desk',
-        activity: ride ? 'In a rickshaw' : rest && (rest.spec.kind !== 'bed' || rest.asleep) ? REST[rest.spec.kind].activity : driving === 'friend' ? 'Driving XEV 9S' : null,
+        activity: ride ? 'In a rickshaw' : rest && (rest.spec.kind !== 'bed' || rest.asleep) ? REST[rest.spec.kind].activity : driving === 'friend' || driving === 'venue' ? `Driving ${VEHICLE_TEXT[driving].name}` : null,
       },
       hasStarted
     );
@@ -1074,8 +1155,8 @@ function bootstrap(map: MapWorld | null): void {
 if (import.meta.env.DEV || import.meta.env.VITE_FULL_MAP === '1') {
   void loadLocalMap().then(async (map) => {
     const save = map && readSave(slotFor(map));
-    const place = save && saveSpot(save);
-    if (place) await map.loadAround(place[0], place[2]);
+    const place = save ? saveSpot(save) : ROLE === 'venue' && map ? venueHome(map).stand : ROLE === 'friend' ? map?.manifest.street.friend?.stand : null;
+    if (map && place) await map.loadAround(place[0], place[2]);
     bootstrap(map);
   });
 } else {
