@@ -10,9 +10,14 @@ export { Room } from './room.js';
 
 // Tried in order. None is on Cloudflare's paid-only list (checked 29 Dec 2026).
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
+// English chat goes to a small model first: roughly a tenth of the cost, so the free daily allowance lasts much longer.
+// Tulu keeps the big model, which knows Tulu better. Either way the big ones are tried next if the first one fails.
+const CHEAP = '@cf/meta/llama-3.1-8b-instruct-fast';
+/** Which models to try, in order, for a message. */
+export const modelsFor = (text) => (TULU_TALK(text) ? MODELS : [CHEAP, ...MODELS]);
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-30.7';
+const VERSION = '2026-12-30.8';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -171,7 +176,7 @@ export default {
     const allowed = `${env.ALLOWED_ORIGINS ?? ''},${env.EXTRA_ORIGINS ?? ''}`.split(',').map((o) => o.trim()).filter(Boolean);
     const headers = { 'Content-Type': 'application/json', Vary: 'Origin' };
     headers['X-Chat-Version'] = VERSION;
-    headers['Access-Control-Expose-Headers'] = 'X-Chat-Version';
+    headers['Access-Control-Expose-Headers'] = 'X-Chat-Version, X-Chat-Model';
     const answer = (status, body) => new Response(JSON.stringify(body), { status, headers });
     const owner = pathname === '/review'; // only its own page may call it, and it needs the password
     if (owner ? origin !== self : !allowed.includes(origin)) return answer(403, { error: 'origin not allowed' });
@@ -225,11 +230,14 @@ export default {
     chat.shared = relevant(added, `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
 
     const messages = buildMessages(chat, await liveFacts(now), now);
-    for (const model of MODELS) {
+    for (const model of modelsFor(chat.text)) {
       try {
         const out = await env.AI.run(model, { messages, max_tokens: 160, temperature: 0.5 }); // steady enough to stay on topic
         const reply = wholeSentences(clean(out?.response ?? out?.choices?.[0]?.message?.content, 400));
-        if (reply && !hasBadWord(reply, blocked)) return answer(200, { reply });
+        if (reply && !hasBadWord(reply, blocked)) {
+          headers['X-Chat-Model'] = model.split('/').pop(); // which model answered, for checking costs
+          return answer(200, { reply });
+        }
       } catch (error) {
         console.log(`${model}: ${error.message}`); // usually the daily free allowance
       }

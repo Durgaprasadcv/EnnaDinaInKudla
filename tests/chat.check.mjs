@@ -1,6 +1,6 @@
 // Run: node tests/chat.check.mjs   Exercises the Worker with a stand-in AI; no account or network needed.
 import assert from 'node:assert/strict';
-import worker, { factsFor, topicHints, wholeSentences } from '../server/chat/worker.js';
+import worker, { modelsFor, factsFor, topicHints, wholeSentences } from '../server/chat/worker.js';
 
 const feed = (title) => `<rss><item><title><![CDATA[${title}]]></title></item></rss>`;
 const asked = [];
@@ -79,4 +79,8 @@ assert.equal(wholeSentences('Short and cut'), 'Short and cut');
 assert.match(topicHints('any power cut today?'), /no power-cut data/);
 assert.match(topicHints('what is trending?'), /only the Google Trends list/);
 assert.equal(topicHints('encha ullar?'), '');
+// English goes to the small model first, Tulu to the big one; the big ones are always there to fall back on
+assert.match(modelsFor('how is the traffic today?')[0], /llama-3\.1-8b/);
+assert.match(modelsFor('encha ullar?')[0], /llama-3\.3-70b/);
+assert.ok(modelsFor('how is the traffic today?').some((m) => /70b/.test(m)));
 console.log('chat check ok');
