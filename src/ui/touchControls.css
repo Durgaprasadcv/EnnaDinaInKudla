@@ -68,21 +68,21 @@ body.touch .touch-controls.hidden { display: none; }
 .touch-controls .touch-pedal.down { background: #f6ce82; }
 [data-mode='sit'] .touch-stick { display: none; }
 
-/* What you can do right now */
+/* What you can do right now: small and see-through, side by side, so the view stays open */
 .touch-actions {
   position: absolute;
   left: 50%;
   bottom: 22px;
   transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  flex-wrap: wrap-reverse;
+  justify-content: center;
   gap: 8px;
   width: min(100% - 340px, 360px);
 }
-.touch-actions button { background: #f6ce82; border-color: #fff2d9; color: #1a2826; padding: 0 18px; font-size: 15px; width: max-content; max-width: 100%; }
-.touch-actions button.down { background: #fff2d9; }
-.touch-actions span { padding: 8px 14px; border-radius: 10px; background: #12272ad9; color: #fcf5e4; font: 600 13px/1.3 system-ui, sans-serif; text-align: center; }
+.touch-controls .touch-actions button { min-height: 44px; border-color: #f6ce82cc; border-radius: 22px; background: #12272a99; color: #ffe3ae; padding: 0 16px; max-width: 100%; }
+.touch-controls .touch-actions button.down { background: #f6ce82; color: #1a2826; }
+.touch-actions span { padding: 6px 12px; border-radius: 16px; background: #12272a99; color: #fcf5e4; font: 600 13px/1.3 system-ui, sans-serif; text-align: center; }
 
 .touch-top { position: absolute; top: 10px; right: 150px; display: flex; gap: 8px; }
 .touch-controls .touch-top button { min-height: 44px; font-size: 12px; }
@@ -115,7 +115,7 @@ body.touch .touch-help { display: grid; gap: 8px; margin-top: 16px; text-align: 
 .touch-help-row button { flex: 1; min-height: 44px; border: 1px solid #f4e7ca40; border-radius: 10px; background: #182b32; color: #fff2d9; font: 600 13px system-ui, sans-serif; }
 
 @media (orientation: portrait) {
-  .touch-actions { bottom: 214px; width: calc(100% - 32px); }
+  .touch-actions { bottom: 172px; width: calc(100% - 32px); }
   .touch-controls .touch-small button { width: 66px; font-size: 11px; }
   .touch-controls .touch-pedal { width: 76px; }
   .touch-top { top: 158px; right: 10px; }
@@ -124,3 +124,10 @@ body.touch .touch-help { display: grid; gap: 8px; margin-top: 16px; text-align: 
   body.touch .hud-center-bottom { top: 264px; max-width: 88vw; }
   body.touch .hud-bottom-right { top: 158px; }
 }
+
+/* Sitting, on the swing or in a rickshaw there is no stick to clear: keep to the bottom edge */
+[data-mode='sit'] .touch-actions { bottom: 10px; width: calc(100% - 32px); }
+body.touch .notice-toast,
+body.touch .opening-objective { padding: 5px 12px; font-size: 12px; background: #14222e99; }
+/* Sideways, stay clear of the brake pedal */
+@media (orientation: landscape) { [data-mode='drive'] .touch-actions { width: min(100% - 400px, 360px); } }

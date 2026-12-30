@@ -68,7 +68,7 @@ export class TouchControls {
     help.innerHTML = `
       <p><b>Left thumb</b> moves and steers. Push the stick all the way to run.</p>
       <p><b>Drag anywhere else</b> to look around.</p>
-      <p><b>Yellow buttons</b> appear when there is something to do: stand up, take a key, get in, talk.</p>
+      <p><b>Gold-edged buttons</b> appear when there is something to do: stand up, take a key, get in, talk.</p>
       <div class="touch-help-row"><button type="button" data-code="KeyM">Sound on / off</button><button type="button" data-code="KeyR">Back to desk</button></div>`;
     for (const button of help.querySelectorAll<HTMLElement>('[data-code]')) button.addEventListener('click', () => this.input.press(button.dataset.code!));
     card?.querySelector('.pause-cta')?.after(help);
