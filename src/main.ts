@@ -445,6 +445,11 @@ function bootstrap(map: MapWorld | null): void {
     audio.setRain(rain * (indoors ? 0.35 : 1));
     if (!rain) return;
     sun.intensity *= 1 - rain * 0.75;
+    if (!map) { // rain at night was black here: low clouds throw the town's light back (the real map's nights are brighter already)
+      const clouds = rain * Math.max(0, glow * 2 - 1); // after sunset only
+      hemi.color.lerp(MOONLIT, clouds * 0.4);
+      hemi.intensity *= 1 + clouds * 0.8;
+    }
     rainSky.copy(RAIN_SKY).multiplyScalar(1 - glow * 0.86);
     (scene.background as THREE.Color).lerp(rainSky, rain * 0.85);
     scene.fog?.color.lerp(rainSky, rain * 0.85);
