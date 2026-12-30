@@ -8,10 +8,13 @@ const FRESH = 60_000;
 export const clean = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 /** [tulu, meaning] tidied to the limits in src/core/taught.ts, or null. */
 export const pairOf = (tulu, meaning) => {
-  const pair = [clean(tulu, 120), clean(meaning, 160)].map((s) => s.replace(/"/g, "'"));
+  const pair = [clean(tulu, 120), clean(meaning, 160)].map((s) => s.replace(/"/g, "'").replace(/\|/g, '/'));
   return pair[0] && pair[1] ? pair : null;
 };
-const bare = (tulu) => tulu.toLowerCase().replace(/[\s.!?]+$/, '');
+const bare = (text) => text.toLowerCase().replace(/[\s.!?]+$/, '');
+/** What makes a sentence the same: its Tulu and its meaning, as one word can mean several things. Kept in the `bare` column. */
+const keyOf = ([tulu, meaning]) => `${bare(tulu)}|${bare(meaning)}`;
+const SAME_TULU = "substr(bare, 1, instr(bare, '|') - 1) = ?";
 
 const EMPTY = { phrases: [], basics: [], added: [], edits: [], blocked: [] };
 let cache = { ...EMPTY, at: -Infinity };
@@ -43,18 +46,29 @@ export async function sharedWords(env, now) {
 
 const tokens = (text) => new Set((text.toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) ?? []));
 /** The sentences that share words with the chat, best first, then the newest. */
-export function relevant(phrases, said) {
+export const relevant = (phrases, said) => scored(phrases, said).slice(0, PER_MESSAGE).map((p) => p.pair);
+/** Only the ones that share a word with the chat. */
+export const matching = (phrases, said) => scored(phrases, said).filter((p) => p.score > 0).slice(0, PER_MESSAGE).map((p) => p.pair);
+function scored(phrases, said) {
   const heard = tokens(said);
-  return phrases.map((pair) => ({ pair, score: [...tokens(pair.join(' '))].filter((t) => heard.has(t)).length }))
-    .sort((a, b) => b.score - a.score).slice(0, PER_MESSAGE).map((p) => p.pair);
+  return phrases.map((pair) => ({ pair, score: [...tokens(pair.join(' '))].filter((t) => heard.has(t)).length })).sort((a, b) => b.score - a.score);
 }
 
-/** POST /share { tulu, meaning }: waits for the owner. No name or address is kept with it. */
+/**
+ * POST /share { tulu, meaning }: waits for the owner. No name or address is kept with it, so until it is approved any player
+ * can remove it with { tulu, forget: true }, or only one of its meanings by adding `meaning`. Approved ones stay.
+ */
 export async function share(body, request, env, now, answer) {
   if (!env.DB) return answer(503, { error: 'not set up' });
   if (env.SHARE_LIMIT) {
     const { success } = await env.SHARE_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
     if (!success) return answer(429, { error: 'slow down' });
+  }
+  if (body?.forget === true) {
+    const [tulu, meaning] = pairOf(body.tulu, body.meaning || '-') ?? [''];
+    const where = body.meaning ? 'bare = ?' : SAME_TULU, key = body.meaning ? keyOf([tulu, meaning]) : bare(tulu);
+    const { meta } = await env.DB.prepare(`DELETE FROM phrases WHERE approved = 0 AND ${where}`).bind(key).run();
+    return answer(200, { removed: meta.changes > 0, approved: !!(await env.DB.prepare(`SELECT id FROM phrases WHERE ${where}`).bind(key).first()) });
   }
   const pair = pairOf(body?.tulu, body?.meaning);
   if (!pair) return answer(400, { error: 'needs a sentence and its meaning' });
@@ -62,9 +76,10 @@ export async function share(body, request, env, now, answer) {
   if (hasBadWord(text, (await sharedWords(env, now)).blocked)) return answer(422, { error: 'bad word' });
   if (/https?:|www\.|@|(?:\d[\s-]*){6,}/i.test(text)) return answer(422, { error: 'no links or numbers' });
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM phrases WHERE approved = 0').first();
-  const { meta } = await env.DB.prepare('INSERT OR IGNORE INTO phrases (tulu, meaning, bare, at) VALUES (?, ?, ?, ?)').bind(...pair, bare(pair[0]), now).run();
+  const { meta } = await env.DB.prepare('INSERT OR IGNORE INTO phrases (tulu, meaning, bare, at) VALUES (?, ?, ?, ?)').bind(...pair, keyOf(pair), now).run();
   if (meta.changes && n >= MAX_WAITING) await env.DB.prepare('DELETE FROM phrases WHERE id = (SELECT MIN(id) FROM phrases WHERE approved = 0)').run(); // the oldest makes room
-  return answer(200, { known: meta.changes === 0 });
+  const others = (await env.DB.prepare(`SELECT meaning FROM phrases WHERE approved = 1 AND ${SAME_TULU}`).bind(bare(pair[0])).all()).results.map((p) => p.meaning);
+  return answer(200, { known: meta.changes === 0, others });
 }
 
 const digest = async (text) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
@@ -94,10 +109,10 @@ export async function review(body, request, env, now, answer) {
     if (hasBadWord(pair.join(' '), (await sharedWords(env, now)).blocked)) return answer(422, { error: 'that has a blocked word' });
     const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM phrases WHERE approved = 1 AND id <> ?').bind(id || 0).first();
     if (n >= MAX_APPROVED) return answer(507, { error: `the shared list is full (${MAX_APPROVED})` });
-    const twin = await env.DB.prepare('SELECT id FROM phrases WHERE bare = ? AND id <> ?').bind(bare(pair[0]), id || 0).first();
-    if (twin && id) return answer(409, { error: 'that sentence is already on a list' });
-    if (id || twin) await run('UPDATE phrases SET tulu = ?, meaning = ?, bare = ?, approved = 1 WHERE id = ?', ...pair, bare(pair[0]), id || twin.id);
-    else await run('INSERT INTO phrases (tulu, meaning, bare, approved, at) VALUES (?, ?, ?, 1, ?)', ...pair, bare(pair[0]), now);
+    const twin = await env.DB.prepare('SELECT id FROM phrases WHERE bare = ? AND id <> ?').bind(keyOf(pair), id || 0).first();
+    if (twin && id) return answer(409, { error: 'that Tulu with that meaning is already on the list. Give it another meaning, or leave it' });
+    if (id || twin) await run('UPDATE phrases SET tulu = ?, meaning = ?, bare = ?, approved = 1 WHERE id = ?', ...pair, keyOf(pair), id || twin.id);
+    else await run('INSERT INTO phrases (tulu, meaning, bare, approved, at) VALUES (?, ?, ?, 1, ?)', ...pair, keyOf(pair), now);
   } else if (body?.do === 'delete') {
     await run('DELETE FROM phrases WHERE id = ?', id || 0);
   } else if (body?.do === 'block' || body?.do === 'unblock') {
@@ -128,6 +143,7 @@ const PAGE = `<!DOCTYPE html>
   h1 { color: #ffd27d; font-size: 24px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 28px 0 8px; }
   p { color: #c3d0d4; margin: 4px 0 12px; } [hidden] { display: none !important; }
   form, li { display: flex; flex-wrap: wrap; gap: 8px; } ul { list-style: none; margin: 0; padding: 0; }
+  li p { flex-basis: 100%; margin: 0; color: #ffd27d; font-size: 14px; }
   li { padding: 10px 0; border-top: 1px solid #2c3f48; }
   #find { width: 100%; margin-bottom: 10px; }
   input { flex: 1 1 200px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47606a; border-radius: 10px; background: #0f191e; color: inherit; font: inherit; }
@@ -146,20 +162,25 @@ const PAGE = `<!DOCTYPE html>
   <h2 id="count"></h2><p>New ones are at the top: correct the text if needed, then approve it. Approved ones can be deleted at any time. Just leave the ones you do not want: players never see them. The game's own Tulu is at the end.</p><input id="find" type="search" aria-label="Find a sentence" placeholder="Find a sentence"><ul id="sentences"></ul>
   <h2>Blocked words</h2><p>Common bad words are always blocked. Add others here, such as local ones. Tap a word to unblock it.</p>
   <form id="block"><input id="word" maxlength="40" aria-label="Word to block" placeholder="Word to block" required><button>Block</button></form><ul id="blocked"></ul>
+  <h2>Done?</h2><p>You stay signed in on this tab until you close it.</p><button id="out" type="button">Sign out</button>
 </main>
 <script nonce="NONCE">
   const $ = (id) => document.getElementById(id);
-  let key = '';
+  let key = sessionStorage.getItem('key') ?? ''; // this tab only: a refresh stays signed in, closing the tab signs out
   async function send(body, done) {
     $('status').textContent = 'Working…';
     let data;
     try {
       const res = await fetch('/review', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + encodeURIComponent(key) }, body: JSON.stringify(body) });
       data = await res.json();
+      if (res.status === 401) sessionStorage.removeItem('key');
       if (!res.ok) throw new Error(data.error);
     } catch (error) { $('status').textContent = 'Not done: ' + error.message; return false; }
+    sessionStorage.setItem('key', key);
     $('login').hidden = true; $('lists').hidden = false;
     $('count').textContent = 'Sentences: ' + data.waiting.length + ' waiting, ' + data.approved.length + ' approved';
+    const all = [...data.waiting, ...data.approved], bare = (p) => p.tulu.toLowerCase().replace(/[ .!?]+$/, '');
+    for (const p of all) p.others = all.filter((o) => o !== p && bare(o) === bare(p)).map((o) => '"' + o.meaning + '"' + (o.approved ? '' : ' (waiting)'));
     $('sentences').replaceChildren(...data.waiting.map((p) => row(p, 'Approve')), ...data.approved.map((p) => row(p, 'Save')));
     $('blocked').replaceChildren(...data.blocked.map((word) => { const li = document.createElement('li'); li.append(button(word + ' ×', () => send({ do: 'unblock', word }, 'Unblocked.'))); return li; }));
     find();
@@ -174,11 +195,16 @@ const PAGE = `<!DOCTYPE html>
     const save = button(ok, () => send({ do: 'save', id: p.id, tulu: tulu.value, meaning: meaning.value }, ok === 'Save' ? 'Saved.' : 'Approved. Everyone gets it within a minute.'));
     if (ok !== 'Save') save.className = 'go';
     li.append(tulu, meaning, save);
+    const note = document.createElement('p');
+    if (p.others.length) note.textContent = 'Same Tulu, also: ' + p.others.join(', ') + '. They can all stay, or rephrase one.';
     if (ok === 'Save') li.append(button('Delete', () => { if (confirm('Remove "' + p.tulu + '" for everyone?' + (p.builtin ? ' The AI stops using it, but if a button or a person in the game says it, the original stays there.' : ''))) send({ do: 'delete', id: p.id }, 'Deleted.'); }));
+    if (p.others.length) li.append(note);
     return li;
   }
   const find = () => { const text = $('find').value.trim().toLowerCase(); for (const li of $('sentences').children) li.hidden = ![...li.querySelectorAll('input')].some((i) => i.value.toLowerCase().includes(text)); };
   $('find').oninput = find;
+  $('out').onclick = () => { sessionStorage.removeItem('key'); location.reload(); };
+  if (key) send({ do: 'list' }, '');
   $('login').onsubmit = (e) => { e.preventDefault(); key = $('key').value; send({ do: 'list' }, ''); };
   $('add').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'save', tulu: $('tulu').value, meaning: $('meaning').value }, 'Shared. Everyone gets it within a minute.')) e.target.reset(); };
   $('block').onsubmit = async (e) => { e.preventDefault(); if (await send({ do: 'block', word: $('word').value }, 'Blocked.')) e.target.reset(); };

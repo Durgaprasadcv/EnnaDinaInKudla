@@ -40,8 +40,16 @@ const call = async (path, body, { origin = 'http://game.test', key, ...extra } =
 const own = (body, options) => call('/review', body, { origin: 'https://chat.test', key: env.OWNER_KEY, ...options });
 
 // Suggesting
-assert.deepEqual(await call('/share', { tulu: 'Zumbe  kelta!', meaning: 'the ferry is late' }), { status: 200, known: false });
-assert.equal((await call('/share', { tulu: 'zumbe kelta', meaning: 'something else' })).known, true);
+assert.deepEqual(await call('/share', { tulu: 'Zumbe  kelta!', meaning: 'the ferry is late' }), { status: 200, known: false, others: [] });
+assert.equal((await call('/share', { tulu: 'zumbe kelta', meaning: 'The ferry is late!' })).known, true);
+// The same Tulu may mean something else; until it is approved, any player can remove one meaning or all
+const forget = (tulu, meaning) => call('/share', { tulu, meaning, forget: true });
+assert.equal((await call('/share', { tulu: 'zumbe kelta', meaning: 'something else' })).known, false);
+assert.deepEqual(await forget('ZUMBE kelta.', 'Something else'), { status: 200, removed: true, approved: false });
+assert.deepEqual((await own({ do: 'list' })).waiting.map((p) => p.meaning), ['the ferry is late']);
+assert.deepEqual(await forget('zumbe kelta'), { status: 200, removed: true, approved: false });
+assert.deepEqual(await forget('zumbe kelta'), { status: 200, removed: false, approved: false });
+await call('/share', { tulu: 'Zumbe  kelta!', meaning: 'the ferry is late' });
 for (const [tulu, meaning] of [['shit', 'x'], ['call me', '98765 43210'], ['see', 'https://x.test']]) assert.equal((await call('/share', { tulu, meaning })).status, 422, tulu);
 assert.equal((await call('/share', { tulu: 'x' })).status, 400);
 assert.equal((await call('/share', { tulu: 'a', meaning: 'b' }, { origin: 'https://evil.test' })).status, 403);
@@ -70,10 +78,14 @@ const [item] = (await own({ do: 'list' })).waiting;
 let lists = await own({ do: 'save', id: item.id, tulu: 'Zumbe kelta', meaning: 'the ferry is very late' });
 assert.deepEqual([lists.waiting.length, lists.approved.length], [0, 1]);
 assert.deepEqual((await call('/words')).phrases, [['Zumbe kelta', 'the ferry is very late']]);
+assert.deepEqual(await forget('zumbe kelta'), { status: 200, removed: false, approved: true }); // approved: players cannot touch it
+assert.deepEqual(await call('/share', { tulu: 'zumbe kelta', meaning: 'other' }), { status: 200, known: false, others: ['the ferry is very late'] });
+assert.deepEqual(await forget('zumbe kelta'), { status: 200, removed: true, approved: true });
+assert.deepEqual((await call('/words')).phrases, [['Zumbe kelta', 'the ferry is very late']]);
 await call('/', { text: 'zumbe kelta' });
 assert.match(seen.at(-1).messages[0].content, /local people[^\n]*\n- "Zumbe kelta" means "the ferry is very late"/);
 assert.equal((await own({ do: 'save', tulu: 'bus batthundu', meaning: 'the bus came' })).approved.length, 2); // added directly
-assert.equal((await own({ do: 'save', id: item.id, tulu: 'Bus batthundu', meaning: 'x' })).status, 409);
+assert.equal((await own({ do: 'save', id: item.id, tulu: 'Bus batthundu', meaning: 'The bus came.' })).status, 409);
 
 // Blocked words, added by the owner, apply to sharing, chat and the AI's answer
 await own({ do: 'block', word: 'Donkey' });
@@ -120,6 +132,13 @@ await call('/', { text: 'hi' });
 const told = seen.at(-1).messages[0].content;
 assert.match(told, /"Kudora bale!" means "Come once more!"/);
 assert.doesNotMatch(told, /Everyday Tulu: Namaskara|Kuda bale/);
+
+// The grammar and the words that fit go along when Tulu is spoken or asked about, not with plain English
+const sent = async (text) => { await call('/', { text }); return seen.at(-1).messages[0].content; };
+assert.match(await sent('yaan kode poye'), /How Tulu works[\s\S]*- "kode" means "yesterday"/);
+assert.doesNotMatch(await sent('yaan kode poye'), /- "tiger"|- "pili"/);
+assert.match(await sent('How do I say yesterday in Tulu?'), /- "kode" means "yesterday"/);
+assert.doesNotMatch(await sent('Where is the beach?'), /How Tulu works/);
 
 // A database that is down leaves the chat working
 const log = console.log; console.log = () => {};

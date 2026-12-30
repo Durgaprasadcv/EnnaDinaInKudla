@@ -1,4 +1,5 @@
 import { scriptWord } from '../world/talk';
+import { WORDS } from './tuluWords';
 
 /**
  * Getting Tulu said out loud. No device has a Tulu voice, so Tulu written in English letters is turned into
@@ -15,6 +16,8 @@ petha boda namma ooru batthudu namakke dumki padondu bodchi pandala perchi kattu
 enchanne neruperu ponnu preethi illa deva oriyardori asal kaali gante bottunda nikulu inchi enan nachike gettavarande tirgavuna
 doora povondullar yan povondulle barpara
 aata kertina eeyena baipad padunda pergudela tinpe banji dinjinda ale yanane tudu teltine`.split(/\s+/));
+// ...and the word list, except what is also an English word
+for (const [tulu] of WORDS) if (!/^(?:too|ain|el|tare|pope|pole|elle|sari|ee|eth|dosti|patt)$/.test(tulu)) TULU.add(tulu);
 
 export interface Part { tulu: boolean; text: string }
 
@@ -67,7 +70,7 @@ const VOWELS: Array<[string, string, string]> = [ // spelling, letter at the sta
 ];
 const CONSONANTS: Array<[string, string]> = [
   ['chh', 'ಛ'], ['ch', 'ಚ'], ['kh', 'ಖ'], ['gh', 'ಘ'], ['jh', 'ಝ'], ['dh', 'ಧ'], ['bh', 'ಭ'], ['ph', 'ಫ'], ['sh', 'ಶ'],
-  ['dd', 'ಡ್ಡ'], ['tt', 'ತ್ತ'], ['ll', 'ಳ್ಳ'], ['th', 'ತ'],
+  ['dd', 'ಡ್ಡ'], ['tt', 'ತ್ತ'], ['ll', 'ಲ್ಲ'], ['th', 'ತ'],
   ['k', 'ಕ'], ['g', 'ಗ'], ['c', 'ಕ'], ['j', 'ಜ'], ['t', 'ತ'], ['d', 'ದ'], ['n', 'ನ'], ['p', 'ಪ'], ['f', 'ಫ'], ['b', 'ಬ'],
   ['m', 'ಮ'], ['y', 'ಯ'], ['r', 'ರ'], ['l', 'ಲ'], ['v', 'ವ'], ['w', 'ವ'], ['s', 'ಸ'], ['h', 'ಹ'], ['z', 'ಜ'], ['q', 'ಕ'], ['x', 'ಕ್ಸ'],
 ];
@@ -97,11 +100,15 @@ export function transliterate(word: string): string {
     }
     i += c[0].length;
   }
-  return pending ? out + pending + VIRAMA : out;
+  return (pending ? out + pending + VIRAMA : out).replace(/ುಂದು$/, 'ುಂಡು'); // verbs end in a hard d: tikkundu, malpundu
 }
 
-/** A Tulu phrase in Kannada letters: the game's own spelling where it has one, converted letters otherwise. */
-export const toKannada = (tulu: string): string => tulu.replace(/[A-Za-z]+/g, (w) => scriptWord(w) ?? transliterate(w));
+/** Everyday spelling differs from person to person (yedde, edde; oolpa, olpa): the same key for all of them. */
+const loose = (word: string): string => word.toLowerCase().replace(/([td])h/g, '$1').replace(/^y(?=e)/, '').replace(/aa+/g, 'a').replace(/ee+|ii+/g, 'i').replace(/oo+|uu+/g, 'u');
+const SPELLED = new Map([...WORDS.map(([tulu, kannada]) => [loose(tulu), kannada] as const), ...WORDS.map(([tulu, kannada]) => [tulu, kannada] as const)]);
+
+/** A Tulu phrase in Kannada letters: the game's own spelling, then the word list's, converted letters otherwise. */
+export const toKannada = (tulu: string): string => tulu.replace(/[A-Za-z]+/g, (w) => scriptWord(w) ?? SPELLED.get(w.toLowerCase()) ?? SPELLED.get(loose(w)) ?? transliterate(w));
 
 /** Kannada letters to Devanagari, for a Hindi voice: the two scripts line up letter for letter. */
 export const toDevanagari = (kannada: string): string =>

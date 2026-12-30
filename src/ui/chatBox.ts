@@ -1,5 +1,5 @@
 import type { Voice } from '../core/audio';
-import { corrected, loadTaught, parseTaught, saveTaught, setEdits, setShared, teach } from '../core/taught';
+import { MAX_MEANING, corrected, loadTaught, parseTaught, saveTaught, setEdits, setShared, teach } from '../core/taught';
 import { GOODBYE, type Line, type Reply } from '../world/talk';
 import { ENGLISH } from '../core/tuluSpeech';
 import './chatBox.css';
@@ -206,9 +206,10 @@ export class ChatBox {
           body: JSON.stringify({ tulu, meaning }),
           signal: AbortSignal.timeout(15_000),
         });
-        const { known } = (await res.json()) as { known?: boolean };
+        const { known, others } = (await res.json()) as { known?: boolean; others?: string[] };
         if (!res.ok) throw new Error(String(res.status));
-        button.textContent = known ? 'Someone already shared this one.' : 'Sent. Everyone gets it once it is approved.';
+        button.textContent = known ? 'This one is on the list already.'
+          : `Sent${others?.length ? ` as another meaning, besides “${others.join('”, “')}”` : ''}. Everyone gets it once it is approved.`;
       } catch (error) {
         const why = error instanceof Error ? error.message : '';
         button.textContent = SHARE_PROBLEMS[why] ?? 'Not sent. Tap to try again.';
@@ -216,6 +217,42 @@ export class ChatBox {
       }
     });
     line.appendChild(button);
+  }
+
+  /** The same Tulu was taught with another meaning: it may have both. */
+  private offerBoth(line: HTMLElement, was: string): void {
+    const [tulu, meaning] = this.taught.at(-1)!;
+    const both = `${was} / ${meaning}`;
+    if (both.length > MAX_MEANING) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chat-fix';
+    button.textContent = 'Keep both meanings';
+    button.addEventListener('click', () => {
+      saveTaught(this.taught = this.taught.map((pair) => (pair[0] === tulu ? [tulu, both] : pair)));
+      button.disabled = true;
+      button.textContent = `It can mean “${both}”.`;
+    });
+    line.appendChild(button);
+  }
+
+  /** Take a sentence off the waiting list as well. One that is approved stays: only the owner removes it. */
+  private async forgetShared(line: HTMLElement, forgot: { tulu: string; meaning: string }): Promise<void> {
+    const note = line.appendChild(document.createElement('small'));
+    try {
+      const res = await fetch(new URL('/share', this.url), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...forgot, forget: true }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const { removed, approved } = (await res.json()) as { removed?: boolean; approved?: boolean };
+      note.textContent = [removed && 'It is off the waiting list too.', approved && 'The approved one stays for everyone.'].filter(Boolean).join(' ');
+    } catch {
+      note.textContent = 'Could not check the shared list. Try again in a minute.';
+    }
+    this.logEl.scrollTop = this.logEl.scrollHeight;
   }
 
   /** The approved sentences, so the voice says them as Tulu, and the owner's corrections to the game's own lines. The backend gives them to the AI itself. */
@@ -248,7 +285,9 @@ export class ChatBox {
         if (!this.fixing) this.input.value = ''; // a correction that did not work stays there to finish
         this.say('You', text);
         const said = this.say(who, reply);
+        if (lesson.forgot && this.enabled) void this.forgetShared(said, lesson.forgot);
         if (lesson.tulu) this.offerShare(said);
+        if (lesson.was) this.offerBoth(said, lesson.was);
         if (lesson.tulu) this.speak(lesson.tulu, voiceOf(who));
         return;
       }
@@ -262,6 +301,7 @@ export class ChatBox {
     const mine = this.say('You', text);
     if (learned) mine.appendChild(document.createElement('small')).textContent = learned;
     if (lesson?.tulu) this.offerShare(mine);
+    if (lesson?.was) this.offerBoth(mine, lesson.was);
     const line = this.say(who, '…');
     try {
       const res = await fetch(this.url, {

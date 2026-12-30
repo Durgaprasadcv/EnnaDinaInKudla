@@ -13,6 +13,13 @@ assert.deepEqual(teach('teach Yaan popundu = I am going', [])!.taught, one.taugh
 assert.deepEqual(teach('teach: yaan popundu! = I will go', one.taught)!.taught, [['yaan popundu!', 'I will go']]); // corrected, not doubled
 assert.match(teach('teach:', one.taught)!.reply, /Yaan popundu \[I am going\]/);
 for (const text of ['teach: popundu', 'teach: = going', 'teach: popundu =', `teach: ${'x'.repeat(121)} = long`]) assert.deepEqual(teach(text, one.taught)!.taught, one.taught, text);
+const forgot = { tulu: 'yaan popundu', meaning: '' };
+assert.deepEqual(teach('forget yaan popundu', one.taught), { reply: 'Okay, I have forgotten “yaan popundu”.', taught: [], forgot });
+const others = teach('forget: something [else]', one.taught)!; // perhaps another player's
+assert.deepEqual([others.taught, others.forgot], [one.taught, { tulu: 'something', meaning: 'else' }]);
+assert.equal(teach('forget:', one.taught)!.forgot, undefined);
+assert.equal(teach('Yaan popundu [I will go]', one.taught)!.was, 'I am going'); // another meaning, or a correction
+assert.equal(teach('teach: Yaan popundu = I am going!', one.taught)!.was, undefined);
 
 // A sentence with its [meaning] is learned and still answered, whichever side the English is on
 const going: Taught = [['doora povondullar', 'where are you going']];

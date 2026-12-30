@@ -2,13 +2,14 @@
 // POST { who, text, history: [{ me, them }], taught: [[tulu, meaning]] } -> { reply }
 // GET /words -> { phrases: [[tulu, meaning]], edits: [[original, tulu, meaning]] }   POST /share, /review: see words.js
 import { hasBadWord } from '../../src/core/badWords.ts';
-import { clean, pairOf, relevant, review, reviewPage, share, sharedWords } from './words.js';
+import { WORDS } from '../../src/core/tuluWords.ts';
+import { clean, matching, pairOf, relevant, review, reviewPage, share, sharedWords } from './words.js';
 
 // Tried in order. None is on Cloudflare's paid-only list (checked 29 Dec 2026).
 const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it'];
 const MAX_TEXT = 300;
 // Sent back as the X-Chat-Version header, so you can see which version is live. Bump it when the prompt changes.
-const VERSION = '2026-12-30.4';
+const VERSION = '2026-12-30.6';
 const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.87&longitude=74.84&current=temperature_2m,precipitation&timezone=Asia%2FKolkata'; // Mangaluru city centre
 const NEWS = 'https://www.thehindu.com/news/cities/Mangalore/feeder/default.rss';
 // Google News search: gathers Daijiworld, Udayavani and the other local papers, which publish no feed of their own
@@ -84,15 +85,36 @@ export const factsFor = (text, facts) => facts.split('\n').reduce((out, line) =>
   return out;
 }, { keep: true, lines: [] }).lines.join('\n');
 
+/** How Tulu is built, given to the AI only when Tulu is spoken or asked about. Checked against the project named in tuluWords.ts. */
+const GRAMMAR = `
+How Tulu works:
+- The verb comes last: "Yaan ini illag barpe" (I am coming home today).
+- I come: barpe. You come: barpar. He comes: barpe. She comes: barpal. They come: barper. It comes: barpundu. I came: batte. It does not come: barpuji. Other verbs go the same way: pope (I go), popar (you go), poye (I went); malpuve (I do), malte (I did).
+- Endings: illag (to the house), illad (in the house), illada (of the house). Must: povodu (must go), tinodu (must eat).
+- nama is "we" with the listener, enkulu is "we" without the listener. Be polite: eer, not ee.
+- These are Kannada, never use them: naanu, neenu, neevu, yenu, elli, yaake, hege, yaaru, hogu, baa, maadu, mane, oota, beda, illa for "no", ivattu, naale, nanna, ninna, chennagide, houdu. In Tulu: yaan, ee, eer, dada, olpa, daayeg, encha, yer, po, bale, malpu, illa (house), vanas, bodchi, ijji, ini, elle, enna, eerena, yedde undu, andu.
+- The verb ending follows who does it: yaan barpe, eer barpar, never "yaan barpundu".
+- When the player says eer or eerena, they mean you: answer about yourself with yaan or enna. When the player says yaan or enna, they mean themselves: answer them with eer or eerena.
+Answers in this pattern:
+- "Eerena pudar dada?" -> "Enna pudar (your name)." [My name is ...]
+- "Eer olpa ullar?" -> "Yaan mulpa Kudlad ulle." [I am here in Mangaluru.]
+- "Eer olpa popar?" -> "Yaan kadalg pope. Eer barpara?" [I am going to the sea. Will you come?]
+- "Yaan illag pope" -> "Aavu, eer pole. Bokka thikkuga!" [Okay, you go. See you later!]
+- "Yaan kode batte" -> "Yedde! Eer kode olpa poyer?" [Good! Where did you go yesterday?]
+- "Dada malpar?" -> "Yaan chaa parpe." [I am drinking tea.]
+- What you do not know -> "Enk teriyiji." [I don't know.]`;
+const TULU_TALK = (text) => /[\u0C80-\u0CFF]|tulu/i.test(text) || !/\b(?:the|is|are|was|it|you|your|to|my|for|of|this|that|we|have|do|does|did|what|where|how|why|when|who|hi|hello|yes|no|ok|okay|can|i'm|am|i|thanks|please)\b/i.test(text);
+
 /** Used until seed.sql has put the same words on the shared list, where the owner can correct them. */
 const EVERYDAY = `Everyday Tulu: Namaskara (hello), Maaraya (buddy; use rarely), Vanas aanda? (have you eaten?), Encha ullar? (how are you?), Yaan (I), Eer (you, polite), Andu (yes), Ijji (no / there isn't), Undu (there is), Yedde (good), Yedde undu (it's good), Solmelu (thank you), Bale (come), Illa (house), Neer (water), Vanas (meal), Daane? (what?), Encha (how), Doora povondullar? (where are you going?), Yan beach g povondulle, barpara? (I am going to the beach, would you like to join?), povondulle (I am going), povondullar (you are going), barpara? (will you come?).
 Local sayings, only when the moment truly matches: "Dada avaste marre!" (what a mess, man), "Bale chaa parka" (come, let's drink tea), "Podyodchi, yaan ulle" (don't worry, I'm here), "Ayyo Deva!" (oh God), "Enchina offer marre!" (what an offer, man).`;
 
-export function buildMessages({ who, text, history, taught = [], shared = [], basics = [] }, facts, now) {
+export function buildMessages({ who, text, history, taught = [], shared = [], basics = [], words = [] }, facts, now) {
   const time = new Date(now).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short' });
   const list = (pairs) => pairs.map(([tulu, meaning]) => `- "${tulu}" means "${meaning}"`).join('\n');
   const everyday = basics.length ? `Everyday Tulu, checked by local people. Use greetings and sayings only when the moment truly matches:\n${list(basics)}` : EVERYDAY;
-  const agreed = shared.length ? `\nMore Tulu from local people, checked. Trust it, and use a sentence from it when it fits:\n${list(shared)}` : '';
+  const grammar = TULU_TALK(text) ? `${GRAMMAR}${words.length ? `\nWords for this chat:\n${list(words)}` : ''}\nIf the Tulu below or above from local people differs, theirs is right.` : '';
+  const agreed = shared.length ? `\nMore Tulu from local people, checked. Trust it, and use a sentence from it when it fits. If a sentence is listed with several meanings, take the one that fits:\n${list(shared)}` : '';
   const lessons = taught.length ? `
 Tulu the player taught you. It is correct: trust it over your own Tulu. The player may say it without the meaning: understand it and answer. Use a sentence from it when it fits what you are saying, and give this meaning if asked:
 ${list(taught)}` : '';
@@ -115,7 +137,7 @@ Examples of the style (make your own):
 Language: answer in the language the player writes in.
 - English: simple English. At most one Tulu word or phrase, only if it fits, with its meaning.
 - Tulu, typed in English letters (like "encha ullar") or in Kannada script: reply in simple everyday Tulu in that same script, then the English meaning in brackets. Use only Tulu you are sure of; where unsure, use the English word. Never swap in Kannada, Tamil or Malayalam words and call them Tulu.
-${everyday}${agreed}${lessons}
+${everyday}${grammar}${agreed}${lessons}
 
 What the player can do in this game: wake at the desk at home, take the Jimny or scooter keys, and drive from the courtyard. The Kudla drive goes temple, tea shop, beach, then home; the marked route on the small map shows the way. The friend lends a white XEV 9S car. Rickshaws can be waved down. For directions, point to the marked route on the map; never invent streets or turns.
 
@@ -183,6 +205,7 @@ export default {
     if (!chat.text) return answer(400, { error: 'say something' });
     if (hasBadWord(chat.text, blocked)) return answer(200, { reply: 'Ayyo, not that word! Let us keep it clean. Tell me something nice.', blocked: true });
     chat.basics = basics;
+    chat.words = matching(WORDS.map(([tulu, , meaning]) => [tulu, meaning]), `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
     chat.shared = relevant(added, `${chat.text} ${chat.history.at(-1)?.them ?? ''}`);
 
     const messages = buildMessages(chat, await liveFacts(now), now);

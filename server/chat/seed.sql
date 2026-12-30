@@ -1,7 +1,7 @@
--- The game's own Tulu, put on the shared list so the owner can correct it on /review. Safe to run again, but it brings back
--- deleted lines. `builtin` keeps the original, so a corrected line also changes in the game (src/ui/chatBox.ts).
+-- The game's own Tulu, put on the shared list so the owner can correct it on /review. Safe to run again: it only adds lines
+-- that are missing, so also ones the owner deleted. `builtin` keeps the original, so a corrected line also changes in the game (src/ui/chatBox.ts).
 INSERT OR IGNORE INTO phrases (tulu, meaning, bare, approved, at, builtin)
-SELECT column1, column2, rtrim(lower(column1), ' .!?'), 1, 0, column1 || '|' || column2 FROM (VALUES
+SELECT column1, column2, rtrim(lower(column1), ' .!?') || '|' || rtrim(lower(column2), ' .!?'), 1, 0, column1 || '|' || column2 FROM (VALUES
   -- What people say, and the buttons (src/world/talk.ts, src/world/people.ts)
   ('Namaskara! Encha ullar?', 'Hello! How are you?'),
   ('Namaskara! Enchina bodu?', 'Hello! What would you like?'),
@@ -66,4 +66,4 @@ SELECT column1, column2, rtrim(lower(column1), ' .!?'), 1, 0, column1 || '|' || 
   ('Podyodchi, yaan ulle', 'don''t worry, I''m here'),
   ('Ayyo Deva!', 'oh God'),
   ('Enchina offer marre!', 'what an offer, man')
-);
+) WHERE column1 || '|' || column2 NOT IN (SELECT builtin FROM phrases WHERE builtin IS NOT NULL);

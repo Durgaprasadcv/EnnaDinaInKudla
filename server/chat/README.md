@@ -20,13 +20,18 @@ Type in English and characters answer in English with a little Tulu. Type in Tul
 they answer in simple Tulu in the same script with the English meaning. AI models know Tulu less well than English, so
 expect some mistakes; the prompt tells them to use English rather than borrow Kannada words when unsure.
 Players can teach: typing `Barpundu [I am coming]` (or `teach: Barpundu = I am coming`) keeps the sentence in their own browser (up to 40) and sends it with
-each message; teaching it again corrects it and `teach:` lists them. When full, the oldest makes room. For Tulu everyone should get, add it on
+each message; teaching it again corrects it, `forget: Barpundu` removes it and `teach:` lists them. When full, the oldest makes room. For Tulu everyone should get, add it on
 `/review`, and any new words to the list in `src/core/tuluSpeech.ts`.
+When Tulu is spoken or asked about, the AI also gets a short grammar guide (`GRAMMAR` in `worker.js`) and the words that fit
+from `src/core/tuluWords.ts`, which the voice uses too. Both build on the MIT-licensed
+https://github.com/Jayantha1028/Tulu-translator. What the owner approved comes first.
 
 ## Shared vocabulary
 
 After teaching a sentence, a player can tap "Share with everyone". It waits, without a name, until the owner approves it at
-`<backend address>/review`; then every character uses it. The owner can also add sentences there, correct or delete approved ones, and block
+`<backend address>/review`; then every character uses it. Until then any
+player can remove it with `forget:`; approved ones only the owner changes. The same Tulu may be listed with several meanings;
+the page points those out. The owner can also add sentences there, correct or delete approved ones, and block
 more words. Common bad words are always refused (`src/core/badWords.ts`), in chat, teaching, sharing and the AI's answers.
 
 To set it up, in this folder: `npx wrangler d1 create kudla-words`, put the id it prints in `wrangler.toml`, run

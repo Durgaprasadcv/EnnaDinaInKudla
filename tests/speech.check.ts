@@ -3,14 +3,19 @@ import assert from 'node:assert/strict';
 import { speechParts, toDevanagari, toKannada, transliterate } from '../src/core/tuluSpeech';
 
 // Converted letters match the game's hand-written spellings
-assert.equal(transliterate('ullar'), 'ಉಳ್ಳರ್');
+assert.equal(transliterate('ullar'), 'ಉಲ್ಲರ್');
 assert.equal(transliterate('encha'), 'ಎಂಚ');
 assert.equal(transliterate('maaraya'), 'ಮಾರಯ');
 assert.equal(transliterate('yedde'), 'ಯೆಡ್ಡೆ'); // the double dd takes its usual retroflex sound
+assert.equal(transliterate('malpundu'), 'ಮಲ್ಪುಂಡು');
 // The game's own spelling wins where it has one
-assert.equal(toKannada('Encha ullar?'), 'ಎಂಚ ಉಳ್ಳರ್?');
+assert.equal(toKannada('Encha ullar?'), 'ಎಂಚ ಉಲ್ಲರ್?');
+// The word list's spelling comes next, however the word is typed; whole words that differ stay apart
+assert.equal(toKannada('kode Ooru uru oolpa'), 'ಕೋಡೆ ಊರು ಊರು ಒಲ್ಪ'.replace('ಒಲ್ಪ', transliterate('oolpa')));
+assert.equal(toKannada('bale baale'), 'ಬಲೆ ಬಾಲೆ');
+assert.deepEqual(speechParts('I do not have too many, go ask the pope.').map((p) => p.tulu), [false]); // English words on the list stay English
 // Kannada lines up with Devanagari for a Hindi voice; short e becomes long e
-assert.equal(toDevanagari('ಉಳ್ಳರ್'), 'उळ्ळर्');
+assert.equal(toDevanagari('ಉಲ್ಲರ್'), 'उल्लर्');
 assert.equal(toDevanagari('ಬಲೆ'), 'बले');
 
 // A mixed reply: meanings dropped, Tulu and English separated

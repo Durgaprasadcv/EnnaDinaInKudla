@@ -54,7 +54,7 @@ export const order = (item: string, english: string, answer: Line = ['Dettonle. 
 
 /** Kannada letters for the phrases above, by word. Words that are missing are read from their English letters. */
 const SCRIPT: Record<string, string> = {
-  namaskara: 'ನಮಸ್ಕಾರ', encha: 'ಎಂಚ', ullar: 'ಉಳ್ಳರ್', enchina: 'ಎಂಚಿನ', vishesha: 'ವಿಶೇಷ', vanas: 'ವನಸ್', aanda: 'ಆಂಡಾ', aand: 'ಆಂಡ್',
+  namaskara: 'ನಮಸ್ಕಾರ', encha: 'ಎಂಚ', ullar: 'ಉಲ್ಲರ್', enchina: 'ಎಂಚಿನ', vishesha: 'ವಿಶೇಷ', vanas: 'ವನಸ್', aanda: 'ಆಂಡಾ', aand: 'ಆಂಡ್',
   tulu: 'ತುಳು', barpunda: 'ಬರ್ಪುಂಡಾ', barpundu: 'ಬರ್ಪುಂಡು', barsa: 'ಬರ್ಸ', yaan: 'ಯಾನ್', sowkhya: 'ಸೌಖ್ಯ', bokka: 'ಬೊಕ್ಕ', thikkuga: 'ತಿಕ್ಕುಗ',
   eer: 'ಈರ್', thikudu: 'ತಿಕ್ಕುದು', mast: 'ಮಸ್ತ್', santosha: 'ಸಂತೋಷ', kuda: 'ಕುಡ', bale: 'ಬಲೆ', yedde: 'ಎಡ್ಡೆ', dala: 'ದಾಲ', ijji: 'ಇಜ್ಜಿ',
   solmelu: 'ಸೊಲ್ಮೆಲು', onthe: 'ಒಂತೆ', aavad: 'ಆವಡ್', korle: 'ಕೊರ್ಲೆ', dettonle: 'ದೆತ್ತೊನ್ಲೆ', undu: 'ಉಂಡು', bodu: 'ಬೋಡು', kullule: 'ಕುಳ್ಳುಲೆ',
