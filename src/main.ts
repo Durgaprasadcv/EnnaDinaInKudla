@@ -652,15 +652,16 @@ function bootstrap(map: MapWorld | null): void {
   const endAboard = (): void => {
     aboard = otherPlayer.carriesYou = null;
   };
+  const passengerOffer = (): VehicleBase | null => together.other(performance.now())?.away === false ? otherPlayer.offersSeat() : null;
   interaction.register({
     id: 'ride_along',
     kind: 'ride_along',
     position: rideSpot,
     radius: 3.8,
-    available: () => otherPlayer.offersSeat() !== null,
+    available: () => passengerOffer() !== null,
     getPrompt: () => `E — Ride with ${together.name}`,
     interact: () => {
-      const v = otherPlayer.offersSeat();
+      const v = passengerOffer();
       if (!v || store.mode !== 'WALKING' || player.isTransitioning()) return;
       if (house.kitchen.putDown()) store.showNotice('You left the kitchen things here');
       v.swingDoor(v.position.x - Math.cos(v.yaw) * 2, v.position.z + Math.sin(v.yaw) * 2); // the passenger's door
@@ -675,22 +676,25 @@ function bootstrap(map: MapWorld | null): void {
     },
   });
   /** Carries you along, and lets you out beside the vehicle once it has stopped. */
-  const updateAboard = (dt: number, getOut: boolean): void => {
+  const updateAboard = (dt: number, getOut: boolean, seen: ReturnType<Together['other']>): void => {
     if (!aboard || store.mode !== 'RESTING' || player.isTransitioning()) return;
     const v = aboard;
     player.carrySeat(...passengerEye(v), v.yaw);
-    aloneFor = together.other(performance.now()) ? 0 : aloneFor + dt;
-    const lost = aloneFor > 5;
-    if (!getOut && !lost) return;
-    if (!lost && !v.canExit()) return store.showNotice(`Ask ${together.name} to stop first`);
+    aloneFor = seen ? 0 : aloneFor + dt;
+    const driverAway = seen?.away || aloneFor > 5;
+    const driverLeft = seen && !seen.away && seen.spot.place !== v.id;
+    const rideEnded = driverAway || driverLeft;
+    if (!getOut && !rideEnded) return;
+    if (!rideEnded && !v.canExit()) return store.showNotice(`Ask ${together.name} to stop first`);
     const spot = v.getExitPosition(groundWorld, visibleVehicles().map((one) => one.getCollider()), true);
-    if (!spot && !lost) return store.showNotice('No room to get out here');
+    if (!spot && !rideEnded) return store.showNotice('No room to get out here');
     const { x, y, z } = spot ?? { x: v.position.x, y: world.groundHeightAt(v.position.x, v.position.z) ?? v.position.y, z: v.position.z };
     player.setStandSpot(x, y, z, v.yaw);
     v.swingDoor(x, z);
     endAboard();
     player.beginStandUp(world, () => store.setMode('WALKING'));
-    if (lost) store.showNotice(`${together.name} is gone, so you got out`);
+    if (driverAway) store.showNotice(`${together.name} is away, so you got out`);
+    else if (driverLeft) store.showNotice(`${together.name} left the vehicle, so you got out`);
   };
   /** They got into or out of a vehicle of yours. */
   const updateGuest = (now: VehicleId | null): void => {
@@ -1001,7 +1005,7 @@ function bootstrap(map: MapWorld | null): void {
     if (ROLE === 'home' && !friendRide) friend.setPlayed(seenBefore && together.role === 'friend');
     otherPlayer.update(seen, together.name, together.role, dt, now / 1000, camera.position, vehicles, together.role !== 'home' && store.hasKey(together.role));
     updateGuest(seen && alongIn(seen.spot.place));
-    const offer = otherPlayer.offersSeat();
+    const offer = passengerOffer();
     Object.assign(rideSpot, offer ? { x: offer.position.x, y: offer.position.y + 1, z: offer.position.z } : { x: 0, y: 1e6, z: 0 });
 
     if (!store.paused) {
@@ -1089,7 +1093,7 @@ function bootstrap(map: MapWorld | null): void {
       if (modeSnapshot === 'SEATED_AT_DESK' || modeSnapshot === 'RESTING') {
         if (!player.isTransitioning()) updateRest(dt, inputState.forward);
         updateRide(dt, inputState.standPressed);
-        updateAboard(dt, inputState.standPressed);
+        updateAboard(dt, inputState.standPressed, seen);
         player.updateSeated(dt, elapsed, inputState, camera);
         if (!player.isTransitioning()) {
           if (aboard) speedKmh = aboard.getSpeedKmh();
