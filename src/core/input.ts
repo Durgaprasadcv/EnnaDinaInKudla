@@ -179,7 +179,7 @@ export class InputManager {
       hornPressed: mounted && hPressed,
       indicatorLeftPressed: mounted && zPressed,
       indicatorRightPressed: mounted && xPressed,
-      passengerPressed: mounted && gPressed,
+      passengerPressed: (mounted || seated) && gPressed,
       lookDeltaX: dx,
       lookDeltaY: dy,
       pointerLocked: this.pointerLocked,

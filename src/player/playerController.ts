@@ -83,13 +83,26 @@ export class PlayerController {
     return keyBadge;
   }
 
+  /** Call every frame: a key just picked up shows in the hand for a moment, then goes into the pocket. */
   setHeldKeys(keys: readonly KeyId[]): void {
-    for (const badge of Object.values(this.keyBadges)) badge.visible = false;
-    keys.forEach((key, i) => {
-      this.keyBadges[key].visible = true;
-      this.keyBadges[key].position.x = (i - (keys.length - 1) / 2) * 0.1; // side by side in the hand
-    });
+    if (keys.length !== this.keyCount) {
+      this.pocketAt = keys.length > this.keyCount ? performance.now() + 1500 : 0;
+      this.keyCount = keys.length;
+    }
+    const inHand = performance.now() < this.pocketAt ? keys[keys.length - 1] : null;
+    for (const [id, badge] of Object.entries(this.keyBadges)) badge.visible = id === inHand;
   }
+  /** Something from the kitchen is in the hand. */
+  carrying = false;
+
+  /** Where a carried thing belongs, and which way the body faces. */
+  handAt(out: THREE.Vector3): number {
+    this.rig.hand.getWorldPosition(out);
+    return this.avatarYaw;
+  }
+
+  private keyCount = 0;
+  private pocketAt = 0;
 
   setAvatarVisible(visible: boolean): void {
     this.avatar.visible = visible;
@@ -350,7 +363,7 @@ export class PlayerController {
       this.walkPhase,
       this.animationTime,
       dt,
-      Object.values(this.keyBadges).some((badge) => badge.visible)
+      this.carrying || Object.values(this.keyBadges).some((badge) => badge.visible)
     );
   }
 

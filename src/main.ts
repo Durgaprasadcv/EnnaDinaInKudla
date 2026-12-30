@@ -352,6 +352,21 @@ function bootstrap(map: MapWorld | null): void {
 
   for (const item of house.kitchen.interactables) interaction.register(item);
   house.kitchen.notify = (message) => store.showNotice(message);
+  scene.add(house.kitchen.held);
+  /** Carried food and dishes: level in the hand, or in front of you when seated. */
+  const holdDish = (): void => {
+    const { held, lift } = house.kitchen;
+    const up = lift();
+    if (store.mode === 'WALKING') {
+      held.rotation.set(0, player.handAt(held.position), 0);
+      held.position.y += 0.02 + up * 0.22;
+    } else {
+      held.position.set(0.04, -0.22 + up * 0.08, -0.55 + up * 0.15);
+      camera.updateMatrixWorld();
+      camera.localToWorld(held.position);
+      held.rotation.set(0, camera.rotation.y, 0);
+    }
+  };
   for (const item of neighborhood.people.interactables) interaction.register(item);
   neighborhood.people.talk = (name, opening, replies) => chat.open(name, opening, replies);
   neighborhood.people.talking = () => chat.isOpen;
@@ -691,6 +706,7 @@ function bootstrap(map: MapWorld | null): void {
       );
       keysManager.update(elapsed);
       player.setHeldKeys(store.heldKeys);
+      player.carrying = house.kitchen.carrying();
 
       const activeVehicle = mounted;
       refreshNear(here.x, here.z, activeVehicle ? activeVehicle.position.y : ride ? ride.position.y : CONFIG.world.groundY);
@@ -705,6 +721,11 @@ function bootstrap(map: MapWorld | null): void {
           prompt = ride ? (gettingOff ? 'Pulling over…' : 'E / Space — Get off here')
             : !rest ? 'E / Space — Stand up'
             : `${rest.spec.kind === 'swing' ? 'W — Swing higher  •  ' : ''}E / Space — Get up`;
+          const meal = ride || rest?.spec.kind === 'bed' ? null : house.kitchen.meal();
+          if (meal) {
+            prompt = `G — ${meal}  •  ${prompt}`;
+            if (inputState.passengerPressed) house.kitchen.have();
+          }
           if (inputState.standPressed && !ride) {
             player.beginStandUp(world, () => {
               store.setMode('WALKING');
@@ -725,10 +746,14 @@ function bootstrap(map: MapWorld | null): void {
           if (inputState.interactPressed && !player.isTransitioning()) {
             interaction.tryInteract();
           }
+        } else if (house.kitchen.meal() === 'Drink chai' && !player.isTransitioning()) {
+          prompt = 'E — Drink chai'; // Maggi is eaten sitting down
+          if (inputState.interactPressed) house.kitchen.have();
         }
 
         for (const v of allVehicles) v.update(dt, null, groundWorld.solidColliders as AABBCollider[]);
       } else if (activeVehicle) {
+        if (house.kitchen.putDown()) store.showNotice('You left the kitchen things at home');
         if (inputState.cameraTogglePressed) {
           store.toggleCameraView();
         }
@@ -801,6 +826,7 @@ function bootstrap(map: MapWorld | null): void {
         }
       }
 
+      holdDish();
       store.speedKmh = speedKmh;
       store.prompt = prompt;
 

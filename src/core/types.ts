@@ -82,7 +82,7 @@ export interface InputState {
   timeCyclePressed: boolean;    // edge-triggered T: next time of day (ignored while paused)
   mutePressed: boolean;         // edge-triggered M: toggle sound (works while paused)
   jumpPressed: boolean;         // edge-triggered Space routed to walking
-  passengerPressed: boolean;    // edge-triggered G routed to driving/riding: friend in or out
+  passengerPressed: boolean;    // edge-triggered G: friend in or out while driving; eat or drink while seated
   hornPressed: boolean;         // edge-triggered H routed to driving/riding
   indicatorLeftPressed: boolean;  // edge-triggered Z routed to driving/riding: left indicator on/off
   indicatorRightPressed: boolean; // edge-triggered X routed to driving/riding: right indicator on/off

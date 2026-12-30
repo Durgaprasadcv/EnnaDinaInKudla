@@ -18,6 +18,7 @@
     "check:tour": "esbuild tests/tour.check.ts --bundle --platform=node --outfile=node_modules/.cache/tour.check.cjs --log-level=error && node node_modules/.cache/tour.check.cjs",
     "check:footprint": "esbuild tests/footprint.check.ts --bundle --platform=node --outfile=node_modules/.cache/footprint.check.cjs --log-level=error && node node_modules/.cache/footprint.check.cjs",
     "check:speech": "esbuild tests/speech.check.ts --bundle --platform=node --outfile=node_modules/.cache/speech.check.cjs --log-level=error && node node_modules/.cache/speech.check.cjs",
+    "check:kitchen": "esbuild tests/kitchen.check.ts --bundle --platform=node --outfile=node_modules/.cache/kitchen.check.cjs --log-level=error && node node_modules/.cache/kitchen.check.cjs",
     "build:full": "tsc --noEmit && vite build --mode full && node tools/copy-map.mjs"
   },
   "dependencies": {
