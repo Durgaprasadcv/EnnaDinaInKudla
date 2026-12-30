@@ -112,6 +112,7 @@ export class Together {
   onStatus: (status: Status, before: Status) => void = () => {};
   /** They typed something. */
   onSay: (text: string) => void = () => {};
+  onRoomChange: () => void = () => {};
   private readonly maySay = fewAtATime();
   private readonly mayHear = fewAtATime();
   private readonly smoother = new Smoother();
@@ -137,7 +138,10 @@ export class Together {
   join(code: string): void {
     if (!this.available || this.needsMapBake || (this.on && code === this.code)) return;
     this.leave();
-    this.code = code;
+    if (this.code !== code) {
+      this.code = code;
+      this.onRoomChange();
+    }
     this.tries = 0;
     this.connect();
   }

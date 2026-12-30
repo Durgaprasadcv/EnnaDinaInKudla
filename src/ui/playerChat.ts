@@ -58,6 +58,14 @@ export class PlayerChat {
         if (type === 'keydown' && event.code === 'Escape') this.close();
       });
     }
+    together.onRoomChange = () => {
+      this.close();
+      this.input.value = '';
+      this.note.textContent = '';
+      this.log.replaceChildren();
+      this.feed.replaceChildren();
+      this.passing = [];
+    };
     together.onSay = (text) => {
       this.add('them', text);
       heard(text);

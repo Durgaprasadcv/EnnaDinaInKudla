@@ -9,6 +9,7 @@ export class TogetherMenu {
   private readonly go: HTMLButtonElement;
   private readonly link: HTMLInputElement;
   private readonly who: HTMLSelectElement;
+  private createdRoom: string | null = null;
 
   constructor(root: HTMLElement, private readonly together: Together, private readonly notify: (message: string) => void) {
     const box = root.querySelector<HTMLDetailsElement>('#together')!;
@@ -57,7 +58,10 @@ export class TogetherMenu {
 
   /** The link for your friend: it says who they are. The one in your own address bar does not. */
   private invite(): string {
-    return `${location.href.split('#')[0]}#ride=${codeIn(location.hash) ?? ''}-${this.who.value}`;
+    const code = codeIn(location.hash);
+    if (!code) return '';
+    const role = this.together.myRole === 'home' ? `-${this.who.value}` : '';
+    return `${location.href.split('#')[0]}#ride=${code}${role}`;
   }
 
   private async press(): Promise<void> {
@@ -68,7 +72,9 @@ export class TogetherMenu {
       if (together.myRole === 'home') history.replaceState(null, '', location.pathname + location.search); // a friend keeps the way back in
       return this.draw();
     }
-    history.replaceState(null, '', `#ride=${newCode()}`);
+    this.createdRoom = newCode();
+    const role = together.myRole === 'friend' ? '-xev' : together.myRole === 'venue' ? '-venue' : '';
+    history.replaceState(null, '', `#ride=${this.createdRoom}${role}`);
     this.play();
     // A phone offers its share sheet; elsewhere the link is copied, where the browser allows it
     try {
@@ -78,7 +84,13 @@ export class TogetherMenu {
         this.go.focus();
         this.notify('Invite link copied');
       }
-    } catch { /* cancelled or not allowed: the link is in the box */ }
+    } catch {
+      if (!this.link.hidden) {
+        this.link.focus();
+        this.link.select();
+        this.notify('Select and copy the invite link to share it');
+      }
+    }
   }
 
   private draw(): void {
@@ -100,7 +112,7 @@ export class TogetherMenu {
     this.text.textContent = words[status];
     this.go.textContent = on ? 'Stop' : 'Invite a friend';
     this.go.hidden = invited && status === 'off';
-    this.link.hidden = !on || guest;
+    this.link.hidden = !on || (guest && this.createdRoom !== codeIn(location.hash));
     this.link.value = this.invite();
     this.who.parentElement!.hidden = guest || status === 'together' || invited;
   }
