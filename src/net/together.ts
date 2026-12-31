@@ -123,7 +123,7 @@ export class Together {
   onPark: (id: SharedVehicle, pose: number[]) => void = () => {};
   private readonly parking = new Map<SharedVehicle, number[]>();
   /** Their time and weather, or their horn. The values are not checked yet. */
-  onTell: (kind: 'sky' | 'horn', values: readonly unknown[]) => void = () => {};
+  onTell: (kind: 'sky' | 'horn' | 'tour', values: readonly unknown[]) => void = () => {};
   private readonly mayHonk = fewAtATime();
   private readonly maySay = fewAtATime();
   private readonly mayHear = fewAtATime();
@@ -192,7 +192,7 @@ export class Together {
     }
   }
 
-  tell(kind: 'sky' | 'horn', values: ReadonlyArray<number | string>): void {
+  tell(kind: 'sky' | 'horn' | 'tour', values: ReadonlyArray<number | string>): void {
     if (this.status === 'together' && this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify([kind, ...values]));
   }
 
@@ -264,8 +264,8 @@ export class Together {
           Math.abs(pose[0]) > 20_000 || Math.abs(pose[1]) > 5_000 || Math.abs(pose[2]) > 20_000) return;
       this.parking.delete(id);
       this.onPark(id, pose);
-    } else if (Array.isArray(data) && (data[0] === 'sky' || data[0] === 'horn')) {
-      if (this.status === 'together' && (data[0] === 'sky' || this.mayHonk(performance.now()))) this.onTell(data[0], data.slice(1));
+    } else if (Array.isArray(data) && (data[0] === 'sky' || data[0] === 'horn' || data[0] === 'tour')) {
+      if (this.status === 'together' && (data[0] !== 'horn' || this.mayHonk(performance.now()))) this.onTell(data[0], data.slice(1));
     } else if (Array.isArray(data) && data[0] === 'say') {
       const text = this.status === 'together' ? cleanSay(data[1]) : '';
       if (text && !hasBadWord(text) && this.mayHear(performance.now())) this.onSay(text); // their game checks too, but it may not be this one

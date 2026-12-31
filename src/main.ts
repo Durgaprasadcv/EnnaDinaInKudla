@@ -217,7 +217,10 @@ function bootstrap(map: MapWorld | null): void {
   for (const v of allVehicles) scene.add(v.group);
   let driving: VehicleId | null = null;
   const tour = map ? (map.manifest.street.tour ?? []) : PRACTICE_TOUR;
-  let tourAt = 0; // the next stop, whichever vehicle you take
+  let tourAt = 0;
+  let roomTourAt = 0;
+  let sentTourAt = -1;
+  const nextTourStop = (): number => together.on ? roomTourAt : tourAt;
 
   // The friend can ride along in any vehicle, beside or behind the driver
   let friendRide: VehicleId | null = null;
@@ -477,7 +480,7 @@ function bootstrap(map: MapWorld | null): void {
   // A friend who gets in would like a lift to the next stop of the Kudla drive
   let lift: string | null = null;
   const askLift = (): boolean => {
-    lift = hud.tourEnabled ? tour[tourAt]?.name ?? null : null;
+    lift = hud.tourEnabled ? tour[nextTourStop()]?.name ?? null : null;
     return lift !== null;
   };
 
@@ -612,6 +615,8 @@ function bootstrap(map: MapWorld | null): void {
   const resetChatRoom = together.onRoomChange;
   together.onRoomChange = () => {
     resetChatRoom();
+    roomTourAt = 0;
+    sentTourAt = -1;
     pendingParking.clear();
     rideAccess.clear();
   };
@@ -631,7 +636,19 @@ function bootstrap(map: MapWorld | null): void {
     const { x, y, z } = getActiveVehicle()?.position ?? player.position;
     if (store.mode !== 'SEATED_AT_DESK') store.showNotice(weather.sheltered(x, y + 1.5, z) ? 'Barsa! — It has started to rain' : 'Barsa! — Rain! Watch the wet roads', 4);
   };
+  const updateRoomMenu = together.onStatus;
+  together.onStatus = (status, before) => {
+    sentTourAt = -1;
+    updateRoomMenu(status, before);
+  };
   together.onTell = (kind, values) => {
+    if (kind === 'tour') {
+      const [stop] = values;
+      if (values.length === 1 && typeof stop === 'number' && Number.isInteger(stop) && stop > roomTourAt && stop <= tour.length) {
+        roomTourAt = stop;
+      }
+      return;
+    }
     if (kind === 'horn') {
       const their = together.other(performance.now())?.spot, here = getActiveVehicle()?.position ?? player.position, id = values[0];
       if (their && typeof id === 'string' && Object.hasOwn(vehicles, id)) audio.horn(id as VehicleId, hornVolume(Math.hypot(their.x - here.x, their.z - here.z)));
@@ -1254,12 +1271,14 @@ function bootstrap(map: MapWorld | null): void {
       let goal: GuideGoal | null = null;
       let objective: string | null = null;
       const touring = activeVehicle?.id === 'car' || activeVehicle?.id === 'bike';
-      let leg = touring && hud.tourEnabled ? tour[tourAt] : undefined;
+      let leg = touring && hud.tourEnabled ? tour[nextTourStop()] : undefined;
       if (activeVehicle && leg) {
         const stop = tourDestination(leg);
         if (Math.hypot(activeVehicle.position.x - stop.x, activeVehicle.position.z - stop.z) < 6) {
           const visited = leg.name;
-          leg = tour[++tourAt];
+          if (together.on) roomTourAt++;
+          else tourAt++;
+          leg = tour[nextTourStop()];
           store.showNotice(friendRide && lift === visited
             ? `Reached ${visited}. Stop here and drop off your friend`
             : leg ? `Reached ${visited}. Next stop: ${leg.name}.` : `Reached ${visited}. Kudla drive complete!`, 5);
@@ -1272,7 +1291,7 @@ function bootstrap(map: MapWorld | null): void {
         const next = tourGuide(leg, activeVehicle.position);
         // The route's points can be far apart on a hilly road: stand the marker on the real ground
         goal = { ...next, y: world.groundHeightAt(next.x, next.z) ?? next.y, color: '#f5cc7c', height: 2.3 };
-        objective = `Kudla drive · ${tourAt + 1} of ${tour.length} · ${leg.name}`;
+        objective = `Kudla drive · ${nextTourStop() + 1} of ${tour.length} · ${leg.name}`;
       } else if (activeVehicle) {
         const home = { car: world.anchors.carSpawn, bike: world.anchors.bikeSpawn, friend: friend.carSpawn, venue: { pos: venueSpot.car } }[activeVehicle.id].pos;
         if (ROLE !== 'home') {
@@ -1291,6 +1310,10 @@ function bootstrap(map: MapWorld | null): void {
       hud.setObjective(touch.active ? touchWords(objective) : objective);
     }
 
+    if (together.status === 'together' && roomTourAt !== sentTourAt) {
+      together.tell('tour', [roomTourAt]);
+      sentTourAt = roomTourAt;
+    }
     together.send(mySpot(), now); // also while paused
     updateSky(now, store.paused || standstill);
     hud.setOther(seen && { x: seen.spot.x, z: seen.spot.z, name: together.name });
